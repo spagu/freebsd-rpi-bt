@@ -1,0 +1,47 @@
+# Build output
+*.o
+*.ko
+*.kld
+*.debug
+*.full
+export_syms
+machine
+opt_*.h
+*_if.h
+*_if.c
+.depend*
+
+# Host test output
+*.gcda
+*.gcno
+*.gcov
+
+# The radio's patch files, until their licence is checked (docs/plan.md)
+*.hcd
+
+# Editor and OS files
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Secrets
+.env
+*.secret
+
+# Claude Code agent worktrees
+.claude/
+
+# Work planning, kept outside the repository
+BACKLOG.md
+BACKLOG_TESTING.md
+tasks/
+
+# Diagnostic captures from the boards, kept outside the repository
+data/
+
+# Draft reports for the FreeBSD project, kept outside the repository
+freebsd-reports/
+
+# Local notes on the test boards and their consoles, kept outside the repository
+board-matrix.md
