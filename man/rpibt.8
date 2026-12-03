@@ -1,0 +1,201 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBT 8
+.Os
+.Sh NAME
+.Nm rpibt
+.Nd rc script that brings up the on-board Bluetooth radio of a Raspberry Pi
+.Sh SYNOPSIS
+.Nm service rpibt
+.Cm start | stop | status
+.Sh DESCRIPTION
+The
+.Nm
+rc script runs four stages in order and, on the first failure, undoes the
+stages that ran:
+.Bl -enum
+.It
+.Cm power :
+power cycle the radio with
+.Xr rpibtpower 8 .
+Skipped when
+.Va rpibt_power_pin
+is empty.
+.It
+.Cm patch :
+load the patch file with
+.Xr rpibtfw 8 .
+.It
+.Cm attach :
+hook the tty to netgraph with
+.Xr rpibtattach 8 ,
+which loads
+.Xr ng_tty 4
+and
+.Xr ng_h4 4
+and keeps running in the background.
+.It
+.Cm stack :
+run
+.Dq service bluetooth onestart Va rpibt_node
+to build
+.Xr ng_hci 4 ,
+.Xr ng_l2cap 4
+and the sockets on the node.
+Skipped unless
+.Va rpibt_stack
+is true.
+A stack left behind by a link that died without
+.Cm stop
+is removed first.
+.El
+.Pp
+A failed start prints
+.Dq rpibt: stage Ar name Ns Li " failed" ,
+undoes what ran, last stage first, ends with the radio powered off and
+returns 1.
+.Pp
+.Cm stop
+stops the stack, ends
+.Xr rpibtattach 8
+and powers the radio off; it is safe to run when nothing is up.
+.Cm status
+prints the process id of
+.Xr rpibtattach 8
+and the counters of the
+.Xr ng_h4 4
+node, or reports that the service is not running.
+.Pp
+The patch stage reads the board's serial number with
+.Dq ofwdump -P serial-number /
+unless
+.Va rpibt_bdaddr
+is set.
+.Sh RC.CONF VARIABLES
+.Bl -tag -width ".Va rpibt_rts_gpio_device"
+.It Va rpibt_enable
+.Dq YES
+starts the service at boot.
+The default is
+.Dq NO .
+.It Va rpibt_tty
+The radio's UART.
+The default is
+.Pa /dev/cuau0 .
+.It Va rpibt_speed
+Line speed in bit/s.
+115200, the default, means no speed change.
+Passed to
+.Xr rpibtfw 8
+and
+.Xr rpibtattach 8 .
+.It Va rpibt_gpio_device
+GPIO controller of the power line.
+The default is
+.Pa /dev/gpioc0 .
+.It Va rpibt_power_pin
+Pin of the power line.
+The default is 42.
+Set it to the empty string for no power control.
+.It Va rpibt_power_flags
+Further
+.Xr rpibtpower 8
+flags.
+The default is empty;
+.Dq -H -I
+is for the Pi 4.
+.It Va rpibt_rts_pin
+SoC pin held low while the radio is powered.
+The default is empty: none.
+.It Va rpibt_rts_gpio_device
+GPIO controller of that pin.
+The default is
+.Pa /dev/gpioc0 .
+.It Va rpibt_firmware_dir
+Directory of the patch files.
+The default is
+.Pa /usr/local/share/rpibt/firmware .
+.It Va rpibt_firmware_file
+One patch file, instead of the directory.
+The default is empty.
+.It Va rpibt_bdaddr
+Address to write.
+The default is empty: derive it from the board serial when the radio reports
+a default address.
+.It Va rpibt_node
+Name of the netgraph node.
+The default is
+.Li ubt8 ;
+.Pa /etc/rc.d/bluetooth
+accepts only
+.Li ubt Ns Ar unit .
+.It Va rpibt_stack
+.Dq YES ,
+the default, runs the
+.Cm stack
+stage.
+.It Va rpibt_bindir
+Directory of
+.Xr rpibtpower 8 ,
+.Xr rpibtfw 8
+and
+.Xr rpibtattach 8 .
+The default is
+.Pa /usr/local/sbin .
+.El
+.Sh FILES
+.Bl -tag -width ".Pa /usr/local/share/rpibt/firmware"
+.It Pa /usr/local/etc/rc.d/rpibt
+The script.
+.It Pa /usr/local/share/rpibt/firmware
+Default directory of the patch files.
+.It Pa /var/run/rpibt.pid
+Process id of
+.Xr rpibtattach 8 .
+.It Pa /boot/modules/ng_h4.ko
+The node type.
+.El
+.Sh EXAMPLES
+Pi Zero 2 W, in
+.Pa /etc/rc.conf ;
+the defaults already name its UART and power pin:
+.Bd -literal -offset indent
+rpibt_enable="YES"
+.Ed
+.Pp
+Pi 4: the power line is pin 0 of the firmware expander, which needs a
+preset and has an inverted read-back (not run on a Pi 4):
+.Bd -literal -offset indent
+rpibt_enable="YES"
+rpibt_gpio_device="/dev/gpioc1"
+rpibt_power_pin="0"
+rpibt_power_flags="-H -I"
+.Ed
+.Pp
+Start by hand:
+.Bd -literal -offset indent
+service rpibt start
+service rpibt status
+hccontrol -n ubt8hci read_bd_addr
+.Ed
+.Sh SEE ALSO
+.Xr ng_h4 4 ,
+.Xr rc.conf 5 ,
+.Xr hccontrol 8 ,
+.Xr rpibtattach 8 ,
+.Xr rpibtfw 8 ,
+.Xr rpibtpower 8 ,
+.Xr rpibtprobe 8 ,
+.Xr service 8
+.Sh BUGS
+The Pi Zero 2 W's radio is held in reset and its UART is the system console
+until
+.Pa config.txt
+is changed as described in
+.Pa docs/hardware.md .
+The script has run, and the whole chain with it, against a simulated radio.
+It has not run against the real radio, and not on a Pi 4.
+The Pi 5's UART has no driver in FreeBSD 15.1.

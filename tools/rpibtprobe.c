@@ -1,0 +1,230 @@
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2026 The freebsd-rpi-bt authors
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHORS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+
+/*
+ * rpibtprobe: ask the radio four standard questions over a tty and print
+ * the decoded answers: HCI_Reset, Read_Local_Version, Read_BD_ADDR,
+ * Read_Local_Name. Exit 0 only if all four were answered.
+ */
+
+#include <sys/types.h>
+
+#include <ctype.h>
+#include <err.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sysexits.h>
+#include <unistd.h>
+
+#include "btaddr.h"
+#include "bthci.h"
+#include "btuart.h"
+#include "hcd.h"
+
+#define DEFAULT_SPEED	115200
+#define RESET_WAIT_MS	100	/* settle time after HCI_Reset (docs/chip.md 3) */
+#define ANSWER_MS	2000
+#define NAME_LEN	248
+
+static void usage(void) __attribute__((noreturn));
+
+/* Print the option summary and leave with EX_USAGE. */
+static void
+usage(void)
+{
+	fprintf(stderr, "usage: rpibtprobe -d tty [-s speed] [-v]\n");
+	exit(EX_USAGE);
+}
+
+/* Map a library error to a sysexits code. */
+static int
+exitCode(int err)
+{
+	switch (err) {
+	case BT_ERR_IO: return (EX_IOERR);
+	case BT_ERR_TIMEOUT: return (EX_UNAVAILABLE);
+	case BT_ERR_ARG: return (EX_USAGE);
+	default: return (EX_PROTOCOL);
+	}
+}
+
+/* Report a failed step on stderr, naming the step; returns the exit code. */
+static int
+failStep(const struct btUart *u, const char *step, int err)
+{
+	if (err == BT_ERR_STATUS)
+		warnx("%s: controller status 0x%02x", step, u->lastStatus);
+	else
+		warnx("%s: %s", step, btErrText(err));
+	return (exitCode(err));
+}
+
+/* Parse a decimal speed; exits with usage on garbage. */
+static uint32_t
+parseSpeed(const char *s)
+{
+	char *end;
+	unsigned long v;
+
+	v = strtoul(s, &end, 10);
+	if (*s == '\0' || *end != '\0' || v == 0 || v > 4000000UL)
+		errx(EX_USAGE, "bad speed: %s", s);
+	return ((uint32_t)v);
+}
+
+/* HCI_Reset. */
+static int
+probeReset(struct btUart *u)
+{
+	int err;
+
+	err = btUartCommand(u, BT_HCI_RESET, NULL, 0, NULL, 0, NULL,
+	    ANSWER_MS);
+	if (err != BT_OK)
+		return (failStep(u, "HCI_Reset", err));
+	btSleepMs(RESET_WAIT_MS);
+	printf("reset:      ok\n");
+	return (0);
+}
+
+/* Read_Local_Version and the patch file its subversion maps to. */
+static int
+probeVersion(struct btUart *u)
+{
+	uint8_t ret[16];
+	size_t n;
+	struct btHciVersion v;
+	const char *file;
+	int err;
+
+	err = btUartCommand(u, BT_HCI_READ_LOCAL_VERSION, NULL, 0, ret,
+	    sizeof(ret), &n, ANSWER_MS);
+	if (err != BT_OK)
+		return (failStep(u, "Read_Local_Version", err));
+	if (btHciVersionDecode(ret, n, &v) != 0)
+		return (failStep(u, "Read_Local_Version", BT_ERR_PROTO));
+	printf("hci:        version %u revision 0x%04x\n", v.hciVersion,
+	    v.hciRevision);
+	printf("lmp:        version %u subversion 0x%04x\n", v.lmpVersion,
+	    v.lmpSubversion);
+	printf("company:    0x%04x\n", v.manufacturer);
+	file = hcdFileForSubversion(v.lmpSubversion);
+	if (file != NULL)
+		printf("patch:      %s\n", file);
+	else
+		printf("patch:      none known for subversion 0x%04x\n",
+		    v.lmpSubversion);
+	return (0);
+}
+
+/* Read_BD_ADDR, flagging the "unset" values. */
+static int
+probeAddr(struct btUart *u)
+{
+	uint8_t ret[16];
+	size_t n;
+	struct btAddr a;
+	char text[18];
+	int err;
+
+	err = btUartCommand(u, BT_HCI_READ_BD_ADDR, NULL, 0, ret, sizeof(ret),
+	    &n, ANSWER_MS);
+	if (err != BT_OK)
+		return (failStep(u, "Read_BD_ADDR", err));
+	if (n < 6)
+		return (failStep(u, "Read_BD_ADDR", BT_ERR_PROTO));
+	for (err = 0; err < 6; err++)
+		a.b[err] = ret[err];
+	btAddrFormat(&a, text);
+	printf("address:    %s%s\n", text,
+	    btAddrIsDefault(&a) ? " (default, no address of its own)" : "");
+	return (0);
+}
+
+/* Read_Local_Name; the 248-byte field is NUL padded. */
+static int
+probeName(struct btUart *u)
+{
+	uint8_t ret[NAME_LEN + 8];
+	size_t n, i;
+	int err;
+
+	err = btUartCommand(u, BT_HCI_READ_LOCAL_NAME, NULL, 0, ret,
+	    sizeof(ret), &n, ANSWER_MS);
+	if (err != BT_OK)
+		return (failStep(u, "Read_Local_Name", err));
+	printf("name:       ");
+	for (i = 0; i < n && ret[i] != '\0'; i++)
+		putchar(isprint(ret[i]) ? ret[i] : '?');
+	putchar('\n');
+	return (0);
+}
+
+int
+main(int argc, char **argv)
+{
+	struct btUart u;
+	const char *tty = NULL;
+	uint32_t speed = DEFAULT_SPEED;
+	int trace = 0, ch, err, rc = 0, r;
+
+	while ((ch = getopt(argc, argv, "d:s:v")) != -1) {
+		switch (ch) {
+		case 'd':
+			tty = optarg;
+			break;
+		case 's':
+			speed = parseSpeed(optarg);
+			break;
+		case 'v':
+			trace = 1;
+			break;
+		default:
+			usage();
+		}
+	}
+	if (tty == NULL || optind != argc)
+		usage();
+	err = btUartOpen(&u, tty, speed);
+	if (err != BT_OK)
+		errx(exitCode(err), "open %s at %u: %s", tty, (unsigned)speed,
+		    btErrText(err));
+	u.trace = trace;
+	/* Ask all four even if one fails; report the first failure's code. */
+	r = probeReset(&u);
+	rc = rc ? rc : r;
+	r = probeVersion(&u);
+	rc = rc ? rc : r;
+	r = probeAddr(&u);
+	rc = rc ? rc : r;
+	r = probeName(&u);
+	rc = rc ? rc : r;
+	btUartClose(&u);
+	return (rc);
+}

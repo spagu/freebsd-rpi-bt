@@ -1,0 +1,183 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt NG_H4 4
+.Os
+.Sh NAME
+.Nm ng_h4
+.Nd netgraph node type that frames a UART byte stream into HCI packets
+.Sh SYNOPSIS
+.In ng_h4.h
+.Sh DESCRIPTION
+The
+.Nm
+node type carries Bluetooth HCI over a serial line, with the packet framing
+of the Bluetooth specification's UART transport layer (H4): one indicator
+byte, then the packet.
+It sits between
+.Xr ng_tty 4 ,
+which hands it the bytes of a tty, and
+.Xr ng_hci 4 ,
+which expects whole HCI packets.
+The module is
+.Pa ng_h4.ko ;
+the node type is
+.Qq h4 .
+.Pp
+The node is not created by hand in normal use.
+.Xr rpibtattach 8
+builds the graph and keeps the tty open for the life of the link.
+.Sh HOOKS
+The node accepts two hooks, one of each name.
+A second hook of the same name fails with
+.Er EISCONN ;
+any other name fails with
+.Er EINVAL .
+.Bl -tag -width ".Va tty"
+.It Va tty
+Connects to the
+.Va hook
+hook of
+.Xr ng_tty 4 .
+Bytes arriving here are framed.
+Packets sent to the tty leave here.
+.It Va hook
+Connects to the
+.Va drv
+hook of
+.Xr ng_hci 4 .
+Complete HCI packets are sent here.
+Packets from
+.Xr ng_hci 4
+arrive here.
+.El
+.Pp
+Every packet on
+.Va hook ,
+in both directions, is one mbuf chain that starts with the H4 indicator:
+0x01 command, 0x02 ACL data, 0x03 SCO data, 0x04 event.
+.Pp
+Both hooks force queued delivery: the
+.Va tty
+hook because
+.Xr ng_tty 4
+sends with the tty mutex held, the peer of
+.Va hook
+as
+.Xr ng_ubt 4
+does.
+.Sh DATA PATH
+Receive.
+The framer reads the header of each packet and collects the declared number
+of bytes.
+Only ACL, SCO and event packets are accepted.
+A byte that is not an indicator is dropped.
+A packet whose indicator is not accepted, or whose length does not fit the
+4101-byte buffer (4096 bytes of payload and the longest header), is skipped
+by its declared length.
+A partial packet that stalls for more than 1000 ms is dropped, and the next
+byte is taken as an indicator.
+Complete packets are sent to
+.Va hook
+in arrival order.
+With no peer on
+.Va hook
+they are counted and dropped.
+.Pp
+Transmit.
+A packet from
+.Va hook
+must be exactly one well-formed H4 packet: a known indicator and a length
+that matches the header.
+It is then sent to
+.Va tty
+unchanged.
+Otherwise it is dropped and
+.Er EINVAL
+is returned.
+Without a
+.Va tty
+hook it is dropped and
+.Er ENOTCONN
+is returned.
+.Pp
+Losing the
+.Va tty
+hook, or the last hook, removes the node.
+Losing only
+.Va hook
+does not.
+.Sh CONTROL MESSAGES
+The node understands these messages of the cookie
+.Dv NGM_H4_COOKIE
+(1796256000), declared in
+.In ng_h4.h .
+.Bl -tag -width ".Cm reset_stat"
+.It Cm get_stat
+Returns the counters as a structure of 32-bit unsigned integers, in this
+order:
+.Bl -tag -width ".Va badIndicator" -compact
+.It Va bytesRecv
+bytes of the packets delivered by the framer
+.It Va pcktsRecv
+packets delivered by the framer
+.It Va bytesSent
+bytes of the packets sent to the tty
+.It Va pcktsSent
+packets sent to the tty
+.It Va badIndicator
+bytes dropped because they were not an indicator
+.It Va oversize
+packets skipped because they did not fit the buffer
+.It Va skipped
+packets skipped because their indicator is not accepted
+.It Va idleResets
+partial packets dropped after the idle time
+.It Va dropsIn
+received packets not delivered to
+.Va hook
+(no peer, no mbuf, or a send error)
+.It Va dropsOut
+packets from
+.Va hook
+not sent to the tty (no
+.Va tty
+hook, or a send error)
+.It Va errorsOut
+packets from
+.Va hook
+refused as malformed
+.El
+.It Cm reset_stat
+Sets every counter to zero.
+.It Cm reset
+Drops a partially received packet and expects an indicator.
+The counters are kept.
+.El
+.Pp
+The generic netgraph messages are handled by netgraph itself.
+.Sh EXAMPLES
+Read the counters of a running link:
+.Bd -literal -offset indent
+ngctl msg ubt8: get_stat
+.Ed
+.Pp
+Zero the counters:
+.Bd -literal -offset indent
+ngctl msg ubt8: reset_stat
+.Ed
+.Sh SEE ALSO
+.Xr netgraph 4 ,
+.Xr ng_hci 4 ,
+.Xr ng_tty 4 ,
+.Xr ng_ubt 4 ,
+.Xr ngctl 8 ,
+.Xr rpibt 8 ,
+.Xr rpibtattach 8
+.Sh BUGS
+The module is complete as code and runs against a simulated radio
+(see
+.Pa docs/testing.md ) .
+It has not run against the real radio.

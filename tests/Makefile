@@ -1,0 +1,165 @@
+# Host tests of the kernel-independent code: driver/h4frame.c and lib/*.c.
+# Plain make syntax: works with GNU make and BSD make; needs a C compiler
+# and gcov.
+#
+#   test_h4frame, test_h4frame_rules   driver/h4frame.c
+#   test_bthci, test_btaddr, test_hcd, test_btplan   the pure lib files
+#   test_btuart          lib/btuart.c   (command cycle, pty fake radio)
+#   test_btuartfault     lib/btuart.c   (full queue, injected OS failures)
+#   test_btuartline      lib/btuartline.c (open, speed, close)
+#   test_btuartutil      lib/btuartutil.c (clock, speeds, trace, texts)
+#   test_btbringup       lib/btbringup.c, lib/btbringuptail.c (order of commands)
+#   test_btbringup_opts  sleep, speed, patch directory, trace
+#   test_btbringup_fail  timeout and bad status at every step
+#   test_btbringup_file  unusable files, line switch, retry after a timeout
+#   test_btbringup_real  the real patch files of firmware/broadcom
+#   test_btpatchfile     lib/btpatchfile.c
+#
+# The tty tests talk to a fake controller behind a pty (fakeradio.c) and
+# inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).
+#
+#   make test       build and run everything
+#   make coverage   run, then check line coverage per file (covercheck.sh)
+#   make clean
+
+CC ?=		cc
+ROOT =		..
+DRIVER =	$(ROOT)/driver
+LIB =		$(ROOT)/lib
+B =		build
+
+STD =		-std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror
+INC =		-I$(DRIVER) -I$(LIB) -I.
+LIBCFLAGS =	$(STD) -O0 -g --coverage $(INC)
+TESTCFLAGS =	$(STD) -O0 -g -DREPO_ROOT='"$(ROOT)"' $(INC)
+WRAP =		-Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=poll \
+		-Wl,--wrap=tcsetattr -Wl,--wrap=tcflush -Wl,--wrap=cfsetspeed \
+		-Wl,--wrap=malloc -Wl,--wrap=realloc
+LDLIBS =		-lgcov -lpthread
+
+# Objects of the code under test, built once with coverage.
+PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o
+TTY =		$(B)/btuart.o $(B)/btuartline.o $(B)/btuartutil.o
+BRING =		$(B)/btbringup.o $(B)/btbringuptail.o $(B)/btpatchfile.o
+RADIO =		$(B)/fakeradio.o $(B)/fakeanswer.o $(B)/wraps.o
+
+ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
+		$(B)/test_btaddr $(B)/test_hcd $(B)/test_btplan \
+		$(B)/test_btuart $(B)/test_btuartfault $(B)/test_btuartline $(B)/test_btuartutil \
+		$(B)/test_btbringup $(B)/test_btbringup_opts \
+		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
+		$(B)/test_btbringup_real $(B)/test_btpatchfile
+
+HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
+
+all: $(ALL)
+
+test: $(ALL)
+	@rm -f $(B)/*.gcda
+	@for t in $(ALL); do ./$$t || exit 1; done
+	@if [ -f run-sh-tests.sh ]; then sh run-sh-tests.sh || exit 1; fi
+	@if [ -f run-stub-tests.sh ]; then sh run-stub-tests.sh || exit 1; fi
+
+coverage: test
+	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan
+	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
+	    btbringuptail btpatchfile
+
+clean:
+	rm -rf $(B)
+
+# Code under test, with coverage instrumentation.
+$(B)/h4frame.o: $(DRIVER)/h4frame.c $(DRIVER)/h4frame.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/h4frame.o $(DRIVER)/h4frame.c
+$(B)/bthci.o: $(LIB)/bthci.c $(LIB)/bthci.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/bthci.o $(LIB)/bthci.c
+$(B)/btaddr.o: $(LIB)/btaddr.c $(LIB)/btaddr.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btaddr.o $(LIB)/btaddr.c
+$(B)/hcd.o: $(LIB)/hcd.c $(LIB)/hcd.h $(LIB)/bthci.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/hcd.o $(LIB)/hcd.c
+$(B)/btplan.o: $(LIB)/btplan.c $(LIB)/btplan.h $(LIB)/hcd.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btplan.o $(LIB)/btplan.c
+$(B)/btuart.o: $(LIB)/btuart.c $(LIB)/btuart.h $(LIB)/btuartint.h $(DRIVER)/h4frame.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btuart.o $(LIB)/btuart.c
+$(B)/btuartline.o: $(LIB)/btuartline.c $(LIB)/btuart.h $(LIB)/btuartint.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btuartline.o $(LIB)/btuartline.c
+$(B)/btuartutil.o: $(LIB)/btuartutil.c $(LIB)/btuart.h $(LIB)/btuartint.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btuartutil.o $(LIB)/btuartutil.c
+$(B)/btbringup.o: $(LIB)/btbringup.c $(LIB)/btbringup.h $(LIB)/btbringupint.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btbringup.o $(LIB)/btbringup.c
+$(B)/btbringuptail.o: $(LIB)/btbringuptail.c $(LIB)/btbringup.h $(LIB)/btbringupint.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btbringuptail.o $(LIB)/btbringuptail.c
+$(B)/btpatchfile.o: $(LIB)/btpatchfile.c $(LIB)/btbringup.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btpatchfile.o $(LIB)/btpatchfile.c
+
+# Test helpers, without coverage.
+$(B)/fakeradio.o: fakeradio.c fakeradio.h
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -c -o $(B)/fakeradio.o fakeradio.c
+$(B)/fakeanswer.o: fakeanswer.c fakeradio.h
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -c -o $(B)/fakeanswer.o fakeanswer.c
+$(B)/wraps.o: wraps.c wraps.h
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -c -o $(B)/wraps.o wraps.c
+
+# Test programs.
+$(B)/test_h4frame: test_h4frame.c testlib.h $(B)/h4frame.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_h4frame test_h4frame.c $(B)/h4frame.o $(LDLIBS)
+$(B)/test_h4frame_rules: test_h4frame_rules.c testlib.h $(B)/h4frame.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_h4frame_rules test_h4frame_rules.c $(B)/h4frame.o $(LDLIBS)
+$(B)/test_bthci: test_bthci.c testlib.h $(B)/bthci.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_bthci test_bthci.c $(B)/bthci.o $(LDLIBS)
+$(B)/test_btaddr: test_btaddr.c testlib.h $(B)/btaddr.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btaddr test_btaddr.c $(B)/btaddr.o $(LDLIBS)
+$(B)/test_hcd: test_hcd.c testlib.h sha256.h $(B)/hcd.o $(B)/btplan.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_hcd test_hcd.c $(B)/hcd.o $(LDLIBS)
+$(B)/test_btplan: test_btplan.c testlib.h $(B)/btplan.o $(B)/btaddr.o $(B)/hcd.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btplan test_btplan.c $(B)/btplan.o $(B)/btaddr.o $(B)/hcd.o $(LDLIBS)
+$(B)/test_btuart: test_btuart.c $(HDRS) $(PURE) $(TTY) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btuart test_btuart.c $(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(TTY) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btuartfault: test_btuartfault.c $(HDRS) $(PURE) $(TTY) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btuartfault test_btuartfault.c $(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(TTY) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btuartline: test_btuartline.c $(HDRS) $(PURE) $(TTY) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btuartline test_btuartline.c $(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(TTY) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btuartutil: test_btuartutil.c $(HDRS) $(PURE) $(TTY) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btuartutil test_btuartutil.c $(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(TTY) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btbringup: test_btbringup.c $(HDRS) $(PURE) $(TTY) $(BRING) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btbringup test_btbringup.c $(PURE) $(TTY) $(BRING) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btbringup_opts: test_btbringup_opts.c $(HDRS) $(PURE) $(TTY) $(BRING) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btbringup_opts test_btbringup_opts.c $(PURE) $(TTY) $(BRING) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btbringup_fail: test_btbringup_fail.c $(HDRS) $(PURE) $(TTY) $(BRING) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btbringup_fail test_btbringup_fail.c $(PURE) $(TTY) $(BRING) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btbringup_file: test_btbringup_file.c $(HDRS) $(PURE) $(TTY) $(BRING) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btbringup_file test_btbringup_file.c $(PURE) $(TTY) $(BRING) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btbringup_real: test_btbringup_real.c $(HDRS) $(PURE) $(TTY) $(BRING) $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btbringup_real test_btbringup_real.c $(PURE) $(TTY) $(BRING) $(RADIO) $(WRAP) $(LDLIBS)
+$(B)/test_btpatchfile: test_btpatchfile.c $(HDRS) $(B)/btpatchfile.o $(RADIO)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btpatchfile test_btpatchfile.c $(B)/btpatchfile.o $(RADIO) $(B)/btaddr.o $(B)/bthci.o $(TTY) $(B)/h4frame.o $(WRAP) $(LDLIBS)

@@ -1,0 +1,267 @@
+/*
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2026 The freebsd-rpi-bt authors
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+/*
+ * rpibtpower: switch the power line of the on-board Bluetooth radio.
+ *
+ *   rpibtpower -f /dev/gpiocN -p pin [-H] [-I] [-R rtsDev -r rtsPin]
+ *       on | off | cycle | status
+ *
+ * The line is active high (high = radio on), docs/hardware.md section 3.
+ * Zero 2 W: -f /dev/gpioc0 -p 42.  Pi 4: the line is pin 0 of the firmware
+ * expander (-f /dev/gpioc1 -p 0 -H -I): the expander drives a pin low
+ * unless it is configured with a high preset, and its read-back is the
+ * inverse of the level written.
+ *
+ * -r names a SoC pin that is held as an output, low, while the radio is
+ * powered.  It asserts the radio's CTS when the UART driver does not
+ * drive RTS (docs/chip.md, power-up step 2).  The pin may live on another
+ * controller than the power line (on the Pi 4 the power line is on the
+ * expander, the RTS pin on the SoC): -R names that controller, default
+ * /dev/gpioc0.
+ */
+
+#include <sys/types.h>
+
+#include <err.h>
+#include <libgpio.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sysexits.h>
+#include <unistd.h>
+
+/* Waits, from docs/chip.md "Power low, then high". */
+#define	POWER_LOW_MS		100	/* radio held in reset at least this long */
+#define	POWER_SETTLE_MS		150	/* after the line goes high, before the first command */
+
+#define	DEFAULT_RTS_DEVICE	"/dev/gpioc0"
+
+/* What the command line asked for. */
+struct options {
+	const char	*device;	/* controller of the power line */
+	const char	*rtsDevice;	/* controller of the RTS pin */
+	long		pin;		/* power line pin on `device` */
+	long		rtsPin;		/* -1 = no RTS pin */
+	int		preset;		/* -H: configure with a preset level */
+	int		invertRead;	/* -I: invert the read-back */
+};
+
+/* Print the usage line and exit. */
+static void
+usage(void)
+{
+
+	fprintf(stderr, "usage: rpibtpower -f /dev/gpiocN -p pin [-H] [-I] "
+	    "[-R rtsDevice -r rtsPin] on|off|cycle|status\n");
+	exit(EX_USAGE);
+}
+
+/* Parse a pin number: a decimal 0..4095; exits with a usage error otherwise. */
+static long
+parsePin(const char *text, const char *what)
+{
+	char *end;
+	long value;
+
+	value = strtol(text, &end, 10);
+	if (*text == '\0' || *end != '\0' || value < 0 || value > 4095)
+		errx(EX_USAGE, "%s: not a pin number: %s", what, text);
+	return (value);
+}
+
+/* Sleep for the given number of milliseconds. */
+static void
+sleepMs(unsigned ms)
+{
+
+	usleep(ms * 1000u);
+}
+
+/* Open a GPIO controller device or exit naming it. */
+static gpio_handle_t
+openController(const char *path)
+{
+	gpio_handle_t handle;
+
+	handle = gpio_open_device(path);
+	if (handle == GPIO_INVALID_HANDLE)
+		err(EX_OSERR, "stage open: %s", path);
+	return (handle);
+}
+
+/*
+ * Make a pin an output at the given level.  With preset the level is
+ * written together with the direction (needed on the Pi 4 expander, whose
+ * output otherwise starts from a software copy that is low).
+ */
+static int
+driveLevel(gpio_handle_t handle, gpio_pin_t pin, int high, int preset)
+{
+	gpio_config_t cfg;
+
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.g_pin = pin;
+	cfg.g_flags = GPIO_PIN_OUTPUT;
+	if (preset)
+		cfg.g_flags |= high ? GPIO_PIN_PRESET_HIGH : GPIO_PIN_PRESET_LOW;
+	if (gpio_pin_set_flags(handle, &cfg) < 0)
+		return (-1);
+	return (gpio_pin_set(handle, pin, high ? GPIO_VALUE_HIGH :
+	    GPIO_VALUE_LOW));
+}
+
+/* Hold the RTS pin low (output) or release it (input); no-op without -r. */
+static void
+setRts(const struct options *o, int hold)
+{
+	gpio_handle_t handle;
+	int rc;
+
+	if (o->rtsPin < 0)
+		return;
+	handle = openController(o->rtsDevice);
+	if (hold)
+		rc = driveLevel(handle, (gpio_pin_t)o->rtsPin, 0, 0);
+	else
+		rc = gpio_pin_input(handle, (gpio_pin_t)o->rtsPin);
+	if (rc < 0)
+		err(EX_IOERR, "stage rts pin %ld on %s", o->rtsPin,
+		    o->rtsDevice);
+	gpio_close(handle);
+}
+
+/* Drive the power line to a level or exit naming the stage. */
+static void
+setPower(const struct options *o, gpio_handle_t handle, int high)
+{
+
+	if (driveLevel(handle, (gpio_pin_t)o->pin, high, o->preset) < 0)
+		err(EX_IOERR, "stage power %s: pin %ld on %s",
+		    high ? "high" : "low", o->pin, o->device);
+}
+
+/* Power the radio: RTS low first, then the line high, then wait. */
+static void
+powerOn(const struct options *o, gpio_handle_t handle)
+{
+
+	setRts(o, 1);
+	setPower(o, handle, 1);
+	sleepMs(POWER_SETTLE_MS);
+}
+
+/* Power the radio off: line low, then release the RTS pin. */
+static void
+powerOff(const struct options *o, gpio_handle_t handle)
+{
+
+	setPower(o, handle, 0);
+	setRts(o, 0);
+}
+
+/* Reset the radio: low for POWER_LOW_MS, high, wait POWER_SETTLE_MS. */
+static void
+powerCycle(const struct options *o, gpio_handle_t handle)
+{
+
+	setPower(o, handle, 0);
+	sleepMs(POWER_LOW_MS);
+	powerOn(o, handle);
+}
+
+/* Print the level of the power line, 0 or 1, honouring -I. */
+static void
+powerStatus(const struct options *o, gpio_handle_t handle)
+{
+	gpio_value_t value;
+
+	value = gpio_pin_get(handle, (gpio_pin_t)o->pin);
+	if (value == GPIO_VALUE_INVALID)
+		err(EX_IOERR, "stage status: pin %ld on %s", o->pin,
+		    o->device);
+	if (o->invertRead)
+		value = (value == GPIO_VALUE_HIGH) ? GPIO_VALUE_LOW :
+		    GPIO_VALUE_HIGH;
+	printf("%d\n", value == GPIO_VALUE_HIGH ? 1 : 0);
+}
+
+int
+main(int argc, char **argv)
+{
+	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0 };
+	gpio_handle_t handle;
+	const char *cmd;
+	int ch;
+
+	while ((ch = getopt(argc, argv, "f:p:HIR:r:")) != -1) {
+		switch (ch) {
+		case 'f':
+			o.device = optarg;
+			break;
+		case 'p':
+			o.pin = parsePin(optarg, "-p");
+			break;
+		case 'H':
+			o.preset = 1;
+			break;
+		case 'I':
+			o.invertRead = 1;
+			break;
+		case 'R':
+			o.rtsDevice = optarg;
+			break;
+		case 'r':
+			o.rtsPin = parsePin(optarg, "-r");
+			break;
+		default:
+			usage();
+		}
+	}
+	argc -= optind;
+	argv += optind;
+	if (o.device == NULL || o.pin < 0 || argc != 1)
+		usage();
+	cmd = argv[0];
+
+	handle = openController(o.device);
+	if (strcmp(cmd, "on") == 0)
+		powerOn(&o, handle);
+	else if (strcmp(cmd, "off") == 0)
+		powerOff(&o, handle);
+	else if (strcmp(cmd, "cycle") == 0)
+		powerCycle(&o, handle);
+	else if (strcmp(cmd, "status") == 0)
+		powerStatus(&o, handle);
+	else {
+		gpio_close(handle);
+		usage();
+	}
+	gpio_close(handle);
+	return (0);
+}

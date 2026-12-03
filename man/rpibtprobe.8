@@ -1,0 +1,96 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBTPROBE 8
+.Os
+.Sh NAME
+.Nm rpibtprobe
+.Nd ask the Bluetooth radio four standard HCI questions over a tty
+.Sh SYNOPSIS
+.Nm
+.Fl d Ar tty
+.Op Fl s Ar speed
+.Op Fl v
+.Sh DESCRIPTION
+The
+.Nm
+utility opens
+.Ar tty
+raw, 8 data bits, no parity, one stop bit, without hardware flow control,
+and sends four HCI commands, one after the other:
+.Bl -enum -compact
+.It
+HCI_Reset
+.It
+Read_Local_Version_Information
+.It
+Read_BD_ADDR
+.It
+Read_Local_Name
+.El
+.Pp
+Each answer is waited for up to 2000 ms.
+All four are asked even if one fails.
+The answers are decoded:
+.Bd -literal -offset indent
+reset:      ok
+hci:        version 6 revision 0x....
+lmp:        version 6 subversion 0x....
+company:    0x....
+patch:      BCM....hcd
+address:    xx:xx:xx:xx:xx:xx
+name:       ...
+.Ed
+.Pp
+The
+.Li patch
+line names the patch file for the reported LMP subversion, or says that none
+is known.
+The
+.Li address
+line is flagged
+.Qq default, no address of its own
+when the address is one of the values a radio shows before it is given one.
+.Pp
+The options are:
+.Bl -tag -width ".Fl d Ar tty"
+.It Fl d Ar tty
+The tty the radio is on, for example
+.Pa /dev/cuau0 .
+Required.
+.It Fl s Ar speed
+Line speed in bit/s, 1 to 4000000.
+The default is 115200.
+.It Fl v
+Print every packet sent and received in hex on standard error.
+.El
+.Pp
+The program does not power the radio; see
+.Xr rpibtpower 8 .
+.Sh EXIT STATUS
+The
+.Nm
+utility exits 0 only if all four answers arrived.
+Otherwise it exits with the code of the first failure:
+.Dv EX_IOERR
+for a tty error,
+.Dv EX_USAGE
+for a bad argument,
+.Dv EX_UNAVAILABLE
+for a timeout,
+.Dv EX_PROTOCOL
+for a malformed answer.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+rpibtpower -f /dev/gpioc0 -p 42 cycle
+rpibtprobe -d /dev/cuau0 -v
+.Ed
+.Sh SEE ALSO
+.Xr rpibt 8 ,
+.Xr rpibtfw 8 ,
+.Xr rpibtpower 8
+.Sh BUGS
+Run against a simulated radio on a pseudo-terminal; not run against the
+real radio.

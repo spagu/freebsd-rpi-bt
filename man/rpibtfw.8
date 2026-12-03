@@ -1,0 +1,149 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBTFW 8
+.Os
+.Sh NAME
+.Nm rpibtfw
+.Nd load the patch file into the on-board Bluetooth radio
+.Sh SYNOPSIS
+.Nm
+.Fl d Ar tty
+.Op Fl f Ar file | Fl D Ar dir
+.Op Fl a Ar addr
+.Op Fl S Ar serial
+.Op Fl s Ar speed
+.Op Fl z
+.Op Fl n
+.Op Fl v
+.Sh DESCRIPTION
+The
+.Nm
+utility brings a powered, freshly reset radio up on
+.Ar tty ,
+opened at 115200 bit/s.
+It reads and validates the whole patch file before it sends anything, then:
+.Bl -enum -compact
+.It
+resets the radio and reads its version;
+.It
+downloads the patch with vendor HCI commands and launches it;
+.It
+resets the radio again and reads its version;
+.It
+writes the Bluetooth address, if one is to be written;
+.It
+sends Set Sleep Mode with the mode 0, if
+.Fl z
+is given;
+.It
+changes the line speed, if
+.Fl s
+asks for one.
+.El
+.Pp
+Without
+.Fl f
+the file is chosen from the directory by the LMP subversion the radio reports:
+.Pa BCM43430B0.hcd
+for 0x410c,
+.Pa BCM43430A1.hcd
+for 0x2209 and
+.Pa BCM4345C0.hcd
+for 0x6119.
+.Pp
+The options are:
+.Bl -tag -width ".Fl S Ar serial"
+.It Fl d Ar tty
+The tty the radio is on.
+Required, except with
+.Fl n .
+.It Fl f Ar file
+Load this patch file; it wins over
+.Fl D .
+.It Fl D Ar dir
+Directory of the patch files.
+The default is
+.Pa /usr/local/share/rpibt/firmware .
+.It Fl a Ar addr
+Write this address,
+.Ar xx:xx:xx:xx:xx:xx ,
+unless the radio already has it.
+.It Fl S Ar serial
+The board's serial number.
+When the radio reports one of the default addresses of the patch files and
+no
+.Fl a
+is given, an address is derived from the serial: the last three bytes of the
+serial, each XORed with 0xaa, after the prefix
+.Li b8:27:eb .
+.It Fl s Ar speed
+Final line speed in bit/s, 1 to 4000000.
+No speed change is made when this is absent or 115200.
+.It Fl z
+Send Set Sleep Mode with the mode 0.
+.It Fl n
+Check only: read the file given with
+.Fl f ,
+validate it, print its record count and size, and send nothing.
+The radio is not touched.
+.It Fl v
+Print every packet in hex on standard error.
+.El
+.Pp
+With neither
+.Fl a
+nor
+.Fl S
+the address is left as the radio has it.
+.Pp
+On success the program prints the version before and after, the number of
+records sent, the address and the time taken.
+.Sh FILES
+.Bl -tag -width ".Pa /usr/local/share/rpibt/firmware"
+.It Pa /usr/local/share/rpibt/firmware
+Default directory of the patch files.
+.El
+.Sh EXIT STATUS
+.Ex -std
+A failure names the stage, and the record for a failed download, on standard
+error.
+The codes are
+.Dv EX_IOERR
+for a tty error,
+.Dv EX_USAGE
+for a bad argument,
+.Dv EX_NOINPUT
+and
+.Dv EX_DATAERR
+for an unreadable or invalid file with
+.Fl n ,
+and
+.Dv EX_UNAVAILABLE
+for the other failures.
+.Sh EXAMPLES
+Check a patch file without touching a radio:
+.Bd -literal -offset indent
+rpibtfw -n -f /usr/local/share/rpibt/firmware/BCM43430B0.hcd
+.Ed
+.Pp
+Load the file that fits the radio and write an address:
+.Bd -literal -offset indent
+rpibtfw -d /dev/cuau0 -a b8:27:eb:12:34:56
+.Ed
+.Pp
+Leave the address to the board's serial number:
+.Bd -literal -offset indent
+rpibtfw -d /dev/cuau0 -S 0123456789abcdef
+.Ed
+.Sh SEE ALSO
+.Xr rpibt 8 ,
+.Xr rpibtpower 8 ,
+.Xr rpibtprobe 8
+.Sh BUGS
+The patch files are the vendor's binary files under their own licence; see
+.Pa firmware/README.md .
+The program loads a file on a pseudo-terminal that simulates the radio;
+it has not loaded one into the real radio.

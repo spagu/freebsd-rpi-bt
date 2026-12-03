@@ -1,0 +1,102 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBTPOWER 8
+.Os
+.Sh NAME
+.Nm rpibtpower
+.Nd switch the power line of the on-board Bluetooth radio
+.Sh SYNOPSIS
+.Nm
+.Fl f Ar gpioDevice
+.Fl p Ar pin
+.Op Fl H
+.Op Fl I
+.Op Fl R Ar rtsDevice Fl r Ar rtsPin
+.Cm on | off | cycle | status
+.Sh DESCRIPTION
+The
+.Nm
+utility drives the line that takes the radio out of reset.
+The line is active high: high is on.
+It uses
+.Xr libgpio 3
+on a GPIO controller device such as
+.Pa /dev/gpioc0 .
+.Pp
+The commands are:
+.Bl -tag -width ".Cm status"
+.It Cm on
+Hold the RTS pin low if
+.Fl r
+is given, drive the power line high, then wait 150 ms.
+.It Cm off
+Drive the power line low, then release the RTS pin (make it an input).
+.It Cm cycle
+Drive the line low, wait 100 ms, then do what
+.Cm on
+does.
+.It Cm status
+Print the level of the power line, 0 or 1.
+.El
+.Pp
+The options are:
+.Bl -tag -width ".Fl R Ar rtsDevice"
+.It Fl f Ar gpioDevice
+GPIO controller device of the power line.
+Required.
+.It Fl p Ar pin
+Pin number of the power line on that controller, a decimal number from 0
+to 4095.
+Required.
+.It Fl H
+Configure the pin together with a preset level.
+The firmware expander of the Pi 4 drives a pin low unless it is configured
+with a high preset.
+.It Fl I
+Invert the level that
+.Cm status
+prints.
+The read-back of that expander is the inverse of the level written.
+.It Fl R Ar rtsDevice
+GPIO controller device of the RTS pin.
+The default is
+.Pa /dev/gpioc0 .
+.It Fl r Ar rtsPin
+A SoC pin held as an output, low, while the radio is powered.
+It asserts the radio's CTS line when the UART driver does not drive RTS.
+Without this option no RTS pin is touched.
+.El
+.Sh EXIT STATUS
+.Ex -std
+The codes are those of
+.Xr sysexits 3 :
+.Dv EX_USAGE
+for a bad option or pin number,
+.Dv EX_OSERR
+when a controller cannot be opened,
+.Dv EX_IOERR
+when a pin cannot be configured, driven or read.
+A failure names its stage on standard error.
+.Sh EXAMPLES
+Pi Zero 2 W, power line on SoC pin 42:
+.Bd -literal -offset indent
+rpibtpower -f /dev/gpioc0 -p 42 cycle
+.Ed
+.Pp
+Pi 4, power line on pin 0 of the firmware expander (not run on a Pi 4):
+.Bd -literal -offset indent
+rpibtpower -f /dev/gpioc1 -p 0 -H -I on
+.Ed
+.Sh SEE ALSO
+.Xr gpioctl 8 ,
+.Xr rpibt 8 ,
+.Xr rpibtfw 8
+.Sh BUGS
+The Pi 5's power line is on a GPIO block that FreeBSD 15.1 has no driver for;
+the program cannot reach it.
+The pin numbers above are read from the device trees; the Pi Zero 2 W's
+line was read (it reads 0, radio in reset) and not yet driven against the
+real radio.

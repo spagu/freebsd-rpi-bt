@@ -1,0 +1,203 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Copyright (c) 2026 The freebsd-rpi-bt authors
+#
+# Bring up the on-board Bluetooth radio of a Raspberry Pi: power cycle,
+# load the patch file, hook the tty to netgraph (ng_tty + ng_h4), start
+# the Bluetooth stack.  Installed as /usr/local/etc/rc.d/rpibt.
+#
+# rc.conf variables (defaults below):
+#   rpibt_enable           YES to start at boot
+#   rpibt_tty              the radio's UART, /dev/cuauN
+#   rpibt_speed            tty speed; 115200 = no speed change
+#   rpibt_gpio_device      GPIO controller of the power line
+#   rpibt_power_pin        pin of the power line; empty = no power control
+#   rpibt_power_flags      extra rpibtpower flags, "-H -I" on the Pi 4
+#   rpibt_rts_pin          SoC pin held low while powered; empty = none
+#   rpibt_rts_gpio_device  GPIO controller of that pin
+#   rpibt_firmware_dir     directory of the patch files
+#   rpibt_firmware_file    one patch file instead of the directory
+#   rpibt_bdaddr           address to write; empty = derive from the board
+#                          serial when the radio reports a default one
+#   rpibt_node             netgraph node name, ubt<unit> (rc.d/bluetooth)
+#   rpibt_stack            YES = `service bluetooth onestart <node>`
+#   rpibt_bindir           where rpibtpower, rpibtfw, rpibtattach are
+#
+# ng_tty and ng_h4 are loaded by rpibtattach (ng_h4.ko is found in
+# /boot/modules), so required_modules is not used.
+
+# PROVIDE: rpibt
+# REQUIRE: FILESYSTEMS
+# KEYWORD: nojail shutdown
+
+. /etc/rc.subr
+
+name="rpibt"
+desc="On-board Bluetooth radio of the Raspberry Pi"
+rcvar="rpibt_enable"
+start_cmd="rpibt_start"
+stop_cmd="rpibt_stop"
+status_cmd="rpibt_status"
+
+load_rc_config $name
+
+: ${rpibt_enable:="NO"}
+: ${rpibt_tty:="/dev/cuau0"}
+: ${rpibt_speed:="115200"}
+: ${rpibt_gpio_device:="/dev/gpioc0"}
+: ${rpibt_power_pin="42"}	# unset only: an empty value means no power control
+: ${rpibt_power_flags:=""}
+: ${rpibt_rts_pin:=""}
+: ${rpibt_rts_gpio_device:="/dev/gpioc0"}
+: ${rpibt_firmware_dir:="/usr/local/share/rpibt/firmware"}
+: ${rpibt_firmware_file:=""}
+: ${rpibt_bdaddr:=""}
+: ${rpibt_node:="ubt8"}
+: ${rpibt_stack:="YES"}
+: ${rpibt_bindir:="/usr/local/sbin"}
+
+pidfile="/var/run/rpibt.pid"
+
+# A service jail makes no sense for GPIO, tty and netgraph work.
+rpibt_svcj="NO"
+
+# Which stages have run, so that a failure undoes exactly those.
+didPower=0
+didAttach=0
+didStack=0
+
+# rpibt_power ACTION: on, off, cycle or status of the power line; a no-op
+# without a power pin.
+rpibt_power()
+{
+	local action
+
+	[ -n "${rpibt_power_pin}" ] || return 0
+	set -- "$1" -f "${rpibt_gpio_device}" -p "${rpibt_power_pin}" \
+	    ${rpibt_power_flags}
+	if [ -n "${rpibt_rts_pin}" ]; then
+		set -- "$@" -R "${rpibt_rts_gpio_device}" -r "${rpibt_rts_pin}"
+	fi
+	action=$1
+	shift
+	"${rpibt_bindir}/rpibtpower" "$@" "${action}"
+}
+
+# rpibt_stage_power: power cycle the radio.
+rpibt_stage_power()
+{
+	didPower=1
+	rpibt_power cycle
+}
+
+# rpibt_stage_patch: load the patch file with rpibtfw.
+rpibt_stage_patch()
+{
+	local serial
+
+	set -- -d "${rpibt_tty}" -s "${rpibt_speed}"
+	if [ -n "${rpibt_firmware_file}" ]; then
+		set -- "$@" -f "${rpibt_firmware_file}"
+	else
+		set -- "$@" -D "${rpibt_firmware_dir}"
+	fi
+	if [ -n "${rpibt_bdaddr}" ]; then
+		set -- "$@" -a "${rpibt_bdaddr}"
+	else
+		# ofwdump prints the node, the property name, a hex dump
+		# and then the value as a quoted string: take that string.
+		serial=$(ofwdump -P serial-number / 2>/dev/null |
+		    sed -n "s/^[[:space:]]*'\([0-9a-fA-F]\{1,\}\)'[[:space:]]*\$/\1/p" |
+		    head -n 1)
+		[ -z "${serial}" ] || set -- "$@" -S "${serial}"
+	fi
+	"${rpibt_bindir}/rpibtfw" "$@"
+}
+
+# rpibt_stage_attach: hook the tty to netgraph; rpibtattach returns once
+# the link stands and keeps running in the background.
+rpibt_stage_attach()
+{
+	didAttach=1
+	"${rpibt_bindir}/rpibtattach" -d "${rpibt_tty}" -s "${rpibt_speed}" \
+	    -n "${rpibt_node}" -p "${pidfile}"
+}
+
+# rpibt_stage_stack: start ng_hci, ng_l2cap and the sockets on the node.
+rpibt_stage_stack()
+{
+	checkyesno rpibt_stack || return 0
+	# A stack left behind by a link that died without "stop" keeps the
+	# node names and would make the start fail: remove it first.
+	if ngctl info "${rpibt_node}hci:" > /dev/null 2>&1; then
+		service bluetooth onestop "${rpibt_node}" > /dev/null 2>&1
+	fi
+	didStack=1
+	service bluetooth onestart "${rpibt_node}"
+}
+
+# rpibt_attach_stop: SIGTERM to rpibtattach and wait until it is gone.
+rpibt_attach_stop()
+{
+	local pid
+
+	pid=$(check_pidfile "${pidfile}" "${rpibt_bindir}/rpibtattach")
+	[ -n "${pid}" ] || return 0
+	kill -TERM "${pid}" 2>/dev/null
+	wait_for_pids "${pid}"
+}
+
+# rpibt_unwind: undo the stages that ran, last first, ending powered off.
+rpibt_unwind()
+{
+	[ "${didStack}" -eq 0 ] || service bluetooth onestop "${rpibt_node}" \
+	    >/dev/null 2>&1
+	[ "${didAttach}" -eq 0 ] || rpibt_attach_stop
+	[ "${didPower}" -eq 0 ] || rpibt_power off
+	didStack=0 didAttach=0 didPower=0
+}
+
+# rpibt_start: run the stages in order; the first failure names itself,
+# undoes the rest and fails the start.
+rpibt_start()
+{
+	local stage
+
+	if [ -n "$(check_pidfile "${pidfile}" "${rpibt_bindir}/rpibtattach")" ]; then
+		warn "rpibt: already running"
+		return 1
+	fi
+	for stage in power patch attach stack; do
+		if ! rpibt_stage_${stage}; then
+			warn "rpibt: stage ${stage} failed"
+			rpibt_unwind
+			return 1
+		fi
+	done
+	info "rpibt: ${rpibt_node} is up"
+}
+
+# rpibt_stop: reverse of start, safe to run when nothing is up.
+rpibt_stop()
+{
+	service bluetooth onestop "${rpibt_node}" >/dev/null 2>&1
+	rpibt_attach_stop
+	rpibt_power off
+}
+
+# rpibt_status: pid of rpibtattach and the counters of the h4 node.
+rpibt_status()
+{
+	local pid
+
+	pid=$(check_pidfile "${pidfile}" "${rpibt_bindir}/rpibtattach")
+	if [ -z "${pid}" ]; then
+		echo "${name} is not running."
+		return 1
+	fi
+	echo "${name} is running as pid ${pid} (node ${rpibt_node})."
+	ngctl msg "${rpibt_node}:" get_stat
+}
+
+run_rc_command "$1"

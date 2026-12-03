@@ -1,0 +1,18 @@
+# Patch files of the Bluetooth radios, read by tools/fetch-firmware.sh.
+# The files come from RPi-Distro/bluez-firmware at the commit below
+# (branch pios/trixie).  Copies are kept in firmware/ under these paths;
+# their licence is in firmware/README.md.
+#
+# One line per file: LMP subversion the radio reports (hex), path below
+# debian/firmware, size in bytes, SHA-256.
+
+commit 924fde7d1f0613d796e4512ac44ac33e4b91c4e3
+
+# 43430 family, B0 silicon.  Raspberry Pi Zero 2 W (expected).
+410c broadcom/BCM43430B0.hcd 44376 338c2c6631131f516bfc7e64ef0872bd0402e1f98ef9d0c900eef0c814d90a25
+
+# 43430 family, A1 silicon.
+2209 broadcom/BCM43430A1.hcd 30049 c096ad4a5c3f06ed7d69eba246bf89ada9acba64a5b6f51b1e9c12f99bb1e1a7
+
+# CYW43455.  Raspberry Pi 4 Model B, Raspberry Pi 5 Model B.
+6119 broadcom/BCM4345C0.hcd 63806 51c45e77ddad91a19e96dc8fb75295b2087c279940df2634b23baf71b6dea42c

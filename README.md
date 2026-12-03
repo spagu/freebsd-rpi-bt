@@ -1,65 +1,98 @@
 <h1 align="center">freebsd-rpi-bt</h1>
 
-<p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD. <b>Planning stage: nothing runs yet.</b></p>
+<p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD, HCI over UART. <b>Code complete; not yet run against the real radio.</b></p>
 
 <p align="center">
   <img alt="FreeBSD 15.1 arm64" src="https://img.shields.io/badge/FreeBSD-15.1%20arm64-AB2B28?style=flat-square&labelColor=1f2328&logo=freebsd&logoColor=white">
   <img alt="Raspberry Pi 4 Model B, 5 Model B and Zero 2 W" src="https://img.shields.io/badge/Raspberry%20Pi-4%20B%20%C2%B7%205%20B%20%C2%B7%20Zero%202%20W-C51A4A?style=flat-square&labelColor=1f2328&logo=raspberrypi&logoColor=white">
-  <img alt="Status: planning, no code" src="https://img.shields.io/badge/status-planning%2C%20no%20code-9A6700?style=flat-square&labelColor=1f2328">
+  <img alt="Status: code complete, radio not yet run" src="https://img.shields.io/badge/status-code%20complete%2C%20radio%20not%20yet%20run-9A6700?style=flat-square&labelColor=1f2328">
+  <img alt="Host tests: 100% line coverage per file" src="https://img.shields.io/badge/host%20tests-100%25%20line%20coverage-2DA44E?style=flat-square&labelColor=1f2328">
   <img alt="Licence BSD-2-Clause" src="https://img.shields.io/badge/licence-BSD--2--Clause-6E7781?style=flat-square&labelColor=1f2328">
 </p>
 
-The Wi-Fi chip on the Raspberry Pi 4 Model B, Pi 5 Model B and Pi Zero 2 W has a Bluetooth radio in the same package. FreeBSD 15.1 cannot run it. This repository is where the missing parts are to be written.
+<p align="center">
+  <img alt="Four-panel comic: a red daemon and an AI assistant bring up Bluetooth over UART on a Pi 4, a Pi 5 and a Pi Zero 2 W, chase a framing error at high speed and a radio that does not answer HCI Reset, and end with all three boards reporting success" src="docs/images/three-boards-comic.jpg" width="820">
+</p>
 
-There is no code here yet. What exists is the record of what FreeBSD lacks and the plan.
+<p align="center"><sub>The goal, not the state: AI-assisted work in progress, nothing has run on a board yet.</sub></p>
 
-## What FreeBSD 15.1 has
+The Wi-Fi chip on the Raspberry Pi 4 Model B, Pi 5 Model B and Pi Zero 2 W has a Bluetooth radio in the same package, on a UART. FreeBSD 15.1 has the upper Bluetooth layers (`ng_hci(4)` and above) but no HCI transport over a UART, no loader for the radio's patch file and no control of its power line. This repository adds them as a loadable module for stock GENERIC and four small programs: no kernel rebuild.
 
-The upper Bluetooth layers are in the base system and stay as they are: `ng_hci(4)`, `ng_l2cap(4)`, `ng_btsocket(4)` and the tools `hccontrol(8)`, `l2control(8)`, `hcsecd(8)`, `sdpd(8)`.
+```
+tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets, hccontrol(8)
+```
 
-## What is missing
+## State
 
-The radio talks to the SoC over a UART. Three pieces between that UART and `ng_hci(4)` do not exist in 15.1:
+What works, on the host and on a board against a **simulated** radio (Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7): the module `ng_h4` loads and unloads, `rpibtprobe` decodes the four HCI answers, `rpibtfw` sends all 174 records of the patch file, `rpibtattach` builds the graph, `service bluetooth onestart ubt8` builds the stack unchanged, `hccontrol -n ubt8hci read_bd_addr` answers 10 of 10, 10 of 10 full load-to-unload cycles leave no node behind, `rc.d/rpibt` starts and stops. Host tests: `make test` passes, 100% of the lines of every source file.
 
-- **A transport for HCI over a UART (H4).** The only transports in the tree are for USB devices. `ng_h4` and `hcseriald` were removed from FreeBSD on 2021-09-30.
-- **A loader for the radio's patch file.** The radio needs a patch sent with vendor HCI commands after power-up. The loaders in the base system are for USB devices.
-- **Control of the radio's power line.** Nothing drives it, so the radio stays in reset.
-
-Sources and line numbers: [docs/background.md](docs/background.md).
-
-## Plan
-
-One capability per step, each judged by what the board shows:
-
-1. The radio leaves reset and answers one HCI command sent from a program.
-2. The patch file is loaded and the radio reports its new version.
-3. A loadable module for the GENERIC kernel frames the UART bytes into HCI packets for `ng_hci(4)`: `hccontrol` reads the radio's address.
-4. Start at boot from `rc.conf(5)`, an inquiry finds a device, a link carries data.
-5. The other two boards, then air-time sharing with the Wi-Fi radio.
-
-Constraints, working assumptions and decisions: [docs/plan.md](docs/plan.md). What is known about air-time sharing with Wi-Fi: [docs/coexistence.md](docs/coexistence.md).
+What has **not** run: anything against the real radio. Not done: the `config.txt` change that frees the radio's UART, the power line, the first HCI exchange with the chip, the patch load on the chip, an inquiry, `l2ping`, pairing, Low Energy, coexistence with Wi-Fi, any run on a Pi 4. The full list: [docs/testing.md](docs/testing.md).
 
 ## Boards
 
-| Board | Chip | Status |
-| --- | --- | --- |
-| Pi Zero 2 W Rev 1.0 | 43430 family | · radio in reset, device tree read; first target |
-| Pi 4 Model B Rev 1.4 | CYW43455 | · not read yet |
-| Pi 5 Model B | CYW43455 | · not read yet |
+| Board | Chip | Builds | Status |
+| --- | --- | --- | --- |
+| Pi Zero 2 W | 43430 family | yes | the kernel path ran against a simulated radio; the real radio is in reset and its UART is the system console until `config.txt` is changed ([docs/hardware.md](docs/hardware.md)) |
+| Pi 4 Model B | CYW43455 | not tried | not run; power line on the firmware expander is implemented (`-H -I`), untested |
+| Pi 5 Model B | CYW43455 | yes | cannot reach the radio: FreeBSD 15.1 has no driver for its UART or its power-line GPIO |
 
 The Wi-Fi radio of the same chips is driven by `cywfm`, a separate module in a separate repository.
 
+## Quick start
+
+**Untested on the real radio.** On a FreeBSD 15.1 arm64 board with `/usr/src/sys`:
+
+```sh
+make                      # help
+make module tools         # ng_h4.ko and the four programs
+make install              # as root: module, programs, rc script, patch files, man pages
+```
+
+`/etc/rc.conf` for the Zero 2 W (the defaults name `/dev/cuau0` and pin 42 on `/dev/gpioc0`):
+
+```sh
+rpibt_enable="YES"
+```
+
+For the Pi 4 the power line is on the firmware expander:
+
+```sh
+rpibt_enable="YES"
+rpibt_gpio_device="/dev/gpioc1"
+rpibt_power_pin="0"
+rpibt_power_flags="-H -I"
+```
+
+Then `service rpibt start`, `service rpibt status`, `hccontrol -n ubt8hci read_bd_addr`. Every variable: `man rpibt`. The radio's UART must first be freed from the console: [docs/hardware.md](docs/hardware.md) section 5.
+
 ## Repository layout
 
-A monorepo: `docs/` today; `driver/` (kernel module), `tools/` (userland programs and scripts) and `tests/` (host tests) arrive with the first code.
+A monorepo.
+
+| Directory | Contents |
+| --- | --- |
+| `driver/` | module `ng_h4` and the pure H4 framer |
+| `lib/` | HCI, tty, patch loader code shared by the programs |
+| `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list` |
+| `rc.d/` | `rpibt`, the start script |
+| `firmware/` | the radios' patch files and their licence |
+| `tests/` | host tests, stub tests, shell tests |
+| `man/` | `ng_h4(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
+| `docs/` | background, findings, chip, hardware, plan, testing, coexistence |
 
 ## Documentation
 
+- [docs/testing.md](docs/testing.md): what is proven and what is not.
+- [docs/plan.md](docs/plan.md): goal, constraints, assumptions, parts, decisions.
 - [docs/background.md](docs/background.md): what FreeBSD 15.1 has and lacks, with file and line.
-- [docs/plan.md](docs/plan.md): goal, constraints, assumptions to verify, decisions.
+- [docs/findings.md](docs/findings.md): the kernel and userland interfaces the node relies on.
+- [docs/chip.md](docs/chip.md): framing, commands, patch file, speeds, address.
+- [docs/hardware.md](docs/hardware.md): UART, pins, power line and console per board.
 - [docs/coexistence.md](docs/coexistence.md): the Wi-Fi firmware's coexistence settings.
-- [CHANGELOG.md](CHANGELOG.md)
+- [firmware/README.md](firmware/README.md), [CHANGELOG.md](CHANGELOG.md)
 
 ## Licence
 
-BSD-2-Clause, see [LICENSE](LICENSE). The radio's patch files are not in this repository; their licence is checked before any are added.
+BSD-2-Clause, see [LICENSE](LICENSE).
+
+The radios' patch files in [firmware/](firmware/README.md) are the vendor's binary files under their own licence, kept in that directory and not covered by BSD-2-Clause. `tools/fetch-firmware.sh` checks them against `tools/firmware.list` and can download them instead.

@@ -1,0 +1,121 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBTATTACH 8
+.Os
+.Sh NAME
+.Nm rpibtattach
+.Nd attach the on-board Bluetooth radio's tty to netgraph
+.Sh SYNOPSIS
+.Nm
+.Fl d Ar tty
+.Op Fl s Ar speed
+.Op Fl n Ar nodeName
+.Op Fl p Ar pidfile
+.Op Fl F
+.Sh DESCRIPTION
+The
+.Nm
+utility builds the netgraph graph between a tty and
+.Xr ng_hci 4 :
+.Bd -literal -offset indent
+ng_tty "<node>tty" <-- hook/tty --> h4 "<node>" <-- hook --> (ng_hci)
+.Ed
+.Pp
+It loads
+.Xr ng_tty 4
+and
+.Xr ng_h4 4
+if they are not loaded, opens
+.Ar tty
+raw, 8 data bits, no parity, one stop bit, without hardware flow control,
+and hands the descriptor to
+.Xr ng_tty 4 .
+The
+.Va hook
+hook of the
+.Cm h4
+node is left free, for
+.Dq service bluetooth start Ar nodeName .
+The program keeps the tty open for as long as the link lives.
+.Pp
+Unless
+.Fl F
+is given it forks.
+The parent exits 0 once the link stands, or non-zero if it could not be
+built; the child detaches and waits.
+On
+.Dv SIGTERM ,
+.Dv SIGINT
+or
+.Dv SIGHUP
+the child shuts down the two nodes, closes the tty, removes the pid file and
+exits.
+.Pp
+The options are:
+.Bl -tag -width ".Fl n Ar nodeName"
+.It Fl d Ar tty
+The tty the radio is on.
+Required.
+.It Fl s Ar speed
+Line speed in bit/s, 1 to 4000000.
+The default is 115200.
+.It Fl n Ar nodeName
+Name of the
+.Cm h4
+node.
+The default is
+.Li ubt8 .
+The ng_tty node is named
+.Ar nodeName Ns Li tty .
+The name must not be empty, must not contain
+.Ql \&. ,
+.Ql \&:
+or a space, and must leave room for the suffix.
+The default has the form
+.Li ubt Ns Ar unit
+because
+.Xr libbluetooth 3
+and
+.Pa /etc/rc.d/bluetooth
+accept only such names.
+.It Fl p Ar pidfile
+Write the process id here.
+A second instance with the same file refuses to start.
+.It Fl F
+Stay in the foreground.
+.El
+.Sh FILES
+.Bl -tag -width ".Pa /var/run/rpibt.pid"
+.It Pa /var/run/rpibt.pid
+The pid file that
+.Xr rpibt 8
+passes with
+.Fl p .
+.El
+.Sh EXIT STATUS
+.Ex -std
+A failed stage is named on standard error as
+.Dq rpibtattach: stage ... failed .
+Bad arguments give
+.Dv EX_USAGE ;
+a link that cannot be built gives
+.Dv EX_UNAVAILABLE .
+.Sh EXAMPLES
+.Bd -literal -offset indent
+rpibtattach -d /dev/cuau0 -p /var/run/rpibt.pid
+service bluetooth onestart ubt8
+hccontrol -n ubt8hci read_bd_addr
+.Ed
+.Sh SEE ALSO
+.Xr ng_h4 4 ,
+.Xr ng_hci 4 ,
+.Xr ng_tty 4 ,
+.Xr hccontrol 8 ,
+.Xr rpibt 8
+.Sh BUGS
+The graph was built, used and torn down on a board against a simulated
+radio.
+It has not been run against the real radio.
