@@ -32,7 +32,7 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 | Board | Chip | Builds | Status |
 | --- | --- | --- | --- |
-| Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded at the loader): [docs/testing.md](docs/testing.md) section 2e |
+| Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded from `loader.conf`), starts at boot: [docs/testing.md](docs/testing.md) section 2e |
 | Pi 4 Model B | CYW43455 | yes | installed, `ng_h4` loads, the power line works; the radio is not run |
 | Pi 5 Model B | CYW43455 | yes | cannot reach the radio: FreeBSD 15.1 has no driver for its UART or its power-line GPIO |
 
@@ -57,7 +57,7 @@ rpibt_rts_pin="31"
 rpibt_rx_quiet="YES"
 ```
 
-and `/boot/loader.conf` ([rpibtaux(4)](man/rpibtaux.4); the run loaded the module at the loader prompt, these two lines are not yet run from the file):
+and `/boot/loader.conf` ([rpibtaux(4)](man/rpibtaux.4)):
 
 ```sh
 rpibtaux_load="YES"
