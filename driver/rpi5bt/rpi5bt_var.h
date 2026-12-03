@@ -64,4 +64,14 @@ void		rpi5btDeleteChild(device_t child);
 int		rpi5btReadWords(device_t child, uint64_t base, uint32_t size,
 		    const uint32_t *offs, uint32_t *out, int n);
 
+/*
+ * The uart(4) class of the UART part, by hw.rpi5bt.afe: the plain
+ * ns8250 class, or the same with auto flow control (rpi5bt_afe.c).
+ */
+struct uart_class;
+struct uart_class *rpi5btAfeClassGet(void);
+
+/* Free the flow control class's method cache; after the child is gone. */
+void		rpi5btAfeUnload(void);
+
 #endif /* _RPI5BT_VAR_H_ */

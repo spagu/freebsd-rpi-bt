@@ -27,7 +27,7 @@ Facts only. Nothing here recommends a vendor or product.
 - Clock and divisor: `ns8250_divisor` rounds `rclk / (16 * baud)` and refuses an error beyond `UART_DEV_TOLERANCE_PCT`, 3.0 % (`uart_dev_ns8250.c:73,165-185`) **[F]**. At 96 MHz: 115200 gives divisor 52 (115385, +0.16 %), 1500000 gives 4, 3000000 gives 2 (both exact), 921600 and 4000000 are refused; `rpi5btDivisor` repeats the rule and `tests/test_rpi5btrule.c` checks these numbers **[C]**. `rclk` must be passed in; the class default is `DEFAULT_RCLK` **[F]**. Whether the block runs at 96 MHz when the OS starts: **[U1]**.
 - FIFO: `ns8250_bus_probe` measures the receive depth in loopback and sets `sc_rxfifosz`; `sc_txfifosz` is forced to 16 (`uart_dev_ns8250.c:873-1005`) **[F]**.
 - A receive-timeout interrupt with no data: `ns8250_clrint` reads RBR when IIR says receive timeout and LSR shows no data (`uart_dev_ns8250.c:114-132`, called when `ipend == 0` at 829) **[F]**, so a spurious timeout does not wedge the handler, whatever the block does.
-- Not ignorable. (a) `ns8250_probe` returns `ENXIO` if MCR bit 7 or 5 is set (`uart_dev_ns8250.c:355`) **[F]**. The DTB's `skip-init` and `auto-flow-control` **[B]** suggest the boot firmware leaves the block set up, perhaps with flow control on; what MCR holds at OS start is **[U3]**. The module clears exactly those two bits before the probe, with one store and only if one is set (`rpi5btMcrSanitise`, host-tested; `rpi5bt_uart.c`) **[C]**. (b) Hardware flow control: the FreeBSD code that would set `sc_hwiflow`/`sc_hwoflow` is compiled out (`#if 0`, `uart_dev_ns8250.c:1007-1018`), `ns8250_bus_probe` runs `ns8250_init`, which writes MCR with DTR and RTS only, and `ns8250_bus_attach` caches that value (`:590`) **[F]**: the tty runs without hardware flow control. Turning it on needs a class that overrides attach and setsig (kobj) and knowledge of which MCR bit does it on this block **[U4]**; not done. (c) The radio's speed after the patch: the DTB's `bluetooth` child has `max-speed` 3 000 000 **[B]**; reaching it depends on (a) and on U1.
+- Not ignorable. (a) `ns8250_probe` returns `ENXIO` if MCR bit 7 or 5 is set (`uart_dev_ns8250.c:355`) **[F]**. The DTB's `skip-init` and `auto-flow-control` **[B]** suggest the boot firmware leaves the block set up, perhaps with flow control on; what MCR holds at OS start is **[U3]**. The module clears exactly those two bits before the probe, with one store and only if one is set (`rpi5btMcrSanitise`, host-tested; `rpi5bt_uart.c`) **[C]**. (b) Hardware flow control: the FreeBSD code that would set `sc_hwiflow`/`sc_hwoflow` is compiled out (`#if 0`, `uart_dev_ns8250.c:1007-1018`), `ns8250_bus_probe` runs `ns8250_init`, which writes MCR with DTR and RTS only, and `ns8250_bus_attach` caches that value (`:590`) **[F]**: the tty runs without hardware flow control by default. The module's answer, behind `hw.rpi5bt.afe` (default 0), is a class of its own (section 4, "Flow control") **[C]**; which MCR bit enables auto flow control on this block is in no public document, and the module assumes bit 5, the bit `ns8250_probe` already refuses **[U15]**. (c) The radio's speed after the patch: the DTB's `bluetooth` child has `max-speed` 3 000 000 **[B]**; reaching it depends on (a) and on U1.
 
 **Answer.** `uart_ns8250_class` with shift 2, width 4 and `rclk` 96 MHz, MCR bits 7 and 5 cleared first, is the attempt the module makes. That the block behaves as a 16550 is [U4] until the probe passes on the board.
 
@@ -73,18 +73,30 @@ One module with two parts instead of the two modules sketched earlier: both part
 | `driver/rpi5bt/rpi5btregs.c` | ACPI address from the DTB address, GSI from SPI, UART register offset, MCR clearing, divisor as `ns8250_divisor`, GIO layout check, data word, read-back check, pin caps and flags | host-tested, same test, 100 % lines |
 | `driver/rpi5bt/rpi5bt.c` | sysctl node, tunables, guard facts from `kern_getenv`, nexus child add/delete, check-mode reads | header-checked |
 | `driver/rpi5bt/rpi5bt_uart.c` | UART part: identify, check, resources, MCR clear, probe/attach on uart(4) | header-checked |
+| `driver/rpi5bt/rpi5bt_afe.c` | UART part, flow control: the class with AFE, `hw.rpi5bt.afe`, `afe_state`, release of the class at unload | header-checked |
 | `driver/rpi5bt/rpi5bt_gio.c`, `rpi5bt_giopin.c` | GIO part: identify, check, attach/detach, gpio(4) methods | header-checked |
 
 "Header-checked": parsed by a host compiler against the 15.1 headers with the module's generated `*_if.h` and `opt_global.h`, warnings `-Wall -Wmissing-prototypes -Wstrict-prototypes -Wcast-qual -Wundef`; not compiled for arm64, not linked.
 
-**Tunables** (loader, read at load; both default 0) and state sysctls, as in [rpi5bt(4)](../man/rpi5bt.4):
+**Tunables** (loader, read at load; all default 0) and state sysctls, as in [rpi5bt(4)](../man/rpi5bt.4):
 
 | Tunable | 0 | 1 check | 2 use |
 | --- | --- | --- | --- |
 | `hw.rpi5bt.uart` | nothing mapped or read | child of `nexus0`, reserve `0x107d50c000`/0x20, read MCR, LCR, IER once (no RBR, IIR, LSR), log, release, delete the child | child named `uart` with the window and GSI 308; probe clears MCR bits 7 and 5, then `uart_bus_probe(dev, 2, 4, 96000000, 0, 0, 0)`; attach is `uart_bus_attach` |
 | `hw.rpi5bt.gio` | nothing mapped or read | child, reserve bank 0, read data and direction words, log them and whether the layout check holds; reserve the pin controller, read its twelve words, log; delete the child | child named `gpio` that holds bank 0 while attached; attach refuses unless the layout check holds; gpio(4) with pin 29 `BT_ON` |
 
-`hw.rpi5bt.uart_state` and `hw.rpi5bt.gio_state` say what happened at this load ("off", "not used: reason", "checked: ...", "attached...", "failed: ...").
+`hw.rpi5bt.afe` (0 or 1) chooses the class the UART part probes with; it matters only with `hw.rpi5bt.uart=2`.
+
+`hw.rpi5bt.uart_state` and `hw.rpi5bt.gio_state` say what happened at this load ("off", "not used: reason", "checked: ...", "attached...", "failed: ..."); `hw.rpi5bt.afe_state` says "off", "off: bad value", "on: mcr 0x.." or "not taken: wrote 0x.. read 0x..".
+
+**Flow control** **[C]**, read against **[F]**. With `hw.rpi5bt.afe=1` the probe sets `sc_class` to `rpi5btAfeClass` instead of `uart_ns8250_class`. The class lists the exported ns8250 methods (`uart_dev_ns8250.h:48-61`), the table of `uart_dev_ns8250.c:462-477`, the way `uart_dev_snps.c:89-104` builds its class, and replaces two:
+
+- **attach** runs `ns8250_bus_attach`, which caches MCR (`uart_dev_ns8250.c:591`); then, under the hardware spin lock, it writes the cached value with bit 5 set, reads MCR back, and keeps the bit in the cache only if DTR, RTS, OUT1, OUT2, loopback and bit 5 read back as written (`rpi5btMcrAfeOk`, host-tested). Otherwise it writes the old value back and the state says "not taken".
+- **detach** clears the bit in the register and the cache, then runs `ns8250_bus_detach`.
+
+Why nothing else is replaced: after probe, MCR is written only by `setsig`, which takes the cache and changes DTR and RTS alone (`uart_dev_ns8250.c:1088-1093`), and by `ns8250_term` for a console (`:417`); `ns8250_bus_param` writes LCR and the divisor only (`:279-321`, `:835-869`). `sc_hwiflow` and `sc_hwoflow` stay 0, as the ns8250 probe leaves them (`#if 0`, `:1007-1018`), so `uart_tty` never sends `UART_IOCTL_IFLOW` or `OFLOW` (`uart_tty.c:186-189,298-302`); their ns8250 form writes a 16650 EFR behind LCR `0xbf` (`uart_dev_ns8250.c:742-770`), which this block may not have. With the AFE bit set, the RTS bit of MCR gates automatic RTS on a 16750-style UART: `ttydev_open` raises RTS on the first open (`tty.c:328-329`), `uart_tty_close` drops it (`uart_tty.c:190-191`). Termios `CRTSCTS` plays no part; `lib/btuartline.c` clears it. Resume runs attach again (`uart_core.c:823`), which sets the bit again.
+
+Lifetime: `uart_bus_probe` compiles the class's method cache with `kobj_init` (`uart_core.c:517`) and uart(4) never calls `kobj_delete` on its softc, so the reference count never drops. The unload handler, after the child is deleted, sets the count to 0 and calls `kobj_class_free` (`kern/subr_kobj.c:229-257`), so no cache outlives the module.
 
 **Guards**, in order, each failure logged once with the SMBIOS strings: `smbios.system.product` is `Raspberry Pi 5 Model B`; `smbios.bios.vendor` and `smbios.bios.version` are on the list (`worproject` `v0.3`, the release whose tables section 6 read); `smbios.system.sku` is a new-style revision code of type `0x17` (Pi 5 Model B, per the revision-code table **[P]**; the board reports `0000000000D04170` **[B]**); `acpi0` is attached; for the GIO part, no `gpio` device is attached. Then the child, the reservation, and (UART, use mode) the interrupt mapping; (GIO, use mode) the layout check **[C]**.
 
@@ -94,7 +106,7 @@ One module with two parts instead of the two modules sketched earlier: both part
 
 **rc script.** With both parts attached on a board with only the console UART and no other gpio(4) controller (section 6, U13): `rpibt_tty="/dev/cuau1"`, `rpibt_gpio_device="/dev/gpioc0"`, `rpibt_power_pin="29"`, no power flags ([rpibt(8)](../man/rpibt.8), `tests/sh/test_rcd.sh` "start, Pi 5"). `rpibtpower` sets "output" and then the level (`tools/rpibtpower.c`, `driveLevel`); both pass the module's checks. Order: `rpi5bt` loaded, then `service rpibt start`.
 
-**Not in scope**: interrupts on GIO, other GIO pins, the pin controller as a writer, hardware flow control, the 32 kHz clock (**[U9]** in [hardware.md](hardware.md)), a kernel patch, DSDT replacement.
+**Not in scope**: interrupts on GIO, other GIO pins, the pin controller as a writer, flow control driven by termios `CRTSCTS`, the 32 kHz clock (**[U9]** in [hardware.md](hardware.md)), a kernel patch, DSDT replacement.
 
 ### First session on the board
 
@@ -103,9 +115,10 @@ Builds on the board are allowed; loading the module needs the owner's consent in
 1. Build: `make module-pi5` (needs a 15.1 source tree; `SYSDIR=` if it is not `/usr/src/sys`). Read the warnings; nothing is loaded.
 2. UART check: `kenv hw.rpi5bt.uart=1`, `kldload ./driver/rpi5bt/rpi5bt.ko`, `dmesg | tail`, `sysctl hw.rpi5bt`, `kldunload rpi5bt`. Answers U3. Expected: one line with MCR, LCR, IER; `uart_state` "checked: ...". Way back: `kldunload`; nothing was written.
 3. GIO check: `kenv hw.rpi5bt.gio=1`, load, read the log, unload. Answers U7, U10 (raw), U14 (layout line). A second load some seconds later answers U8 for that interval. If the layout line says "NOT as expected", stop: write mode would refuse anyway.
-4. UART use: `kenv hw.rpi5bt.uart=2` (gio 0), load. Expected: `uart1` on `nexus0`, `devinfo -rv` shows the window and an IRQ, `/dev/cuau1` exists. Answers U4; `vmstat -i` after `rpibtprobe` on the tty (radio still off: no answer expected, but transmit interrupts) gives U5. Way back: `kldunload rpi5bt`; if unload hangs or panics, the board's serial console and a power cycle.
+4. UART use: `kenv hw.rpi5bt.uart=2` (gio 0, afe 0), load. Expected: `uart1` on `nexus0`, `devinfo -rv` shows the window and an IRQ, `/dev/cuau1` exists. Answers U4; `vmstat -i` after `rpibtprobe` on the tty (radio still off: no answer expected, but transmit interrupts) gives U5. Way back: `kldunload rpi5bt`; if unload hangs or panics, the board's serial console and a power cycle.
 5. GIO use: `kenv hw.rpi5bt.gio=2`, load. Expected: `gpio0`, `gpiobus0`, `gpioc0`; `gpioctl -f /dev/gpioc0 -l` lists pin 29 `BT_ON`; `rpibtpower -f /dev/gpioc0 -p 29 status`, then ten `cycle`s, each followed by `status`; `gio_state` must stay "attached". Answers U6. Way back: `rpibtpower ... on` to leave the radio powered as before, `kldunload`. Do not load with `cywfm`'s `hw.cywfm.pi5_wl_on` set.
 6. Both, then `service rpibt onestart` with the rc.conf values above, first at 115200: U1 is answered when the reset event comes back.
+7. Flow control, only after step 6 answered: `service rpibt onestop`, `kldunload rpi5bt`, `kenv hw.rpi5bt.afe=1`, load again with `uart=2` and `gio=2`. Expected: `sysctl hw.rpi5bt.afe_state` says "on: mcr 0x2b" (IE, RTS, DTR and AFE; the IE and DTR bits as the ns8250 probe leaves them). "not taken: ..." answers U15 with no: stop, flow control stays off. Then `service rpibt onestart` at 115200, `hccontrol -n ubt8hci read_bd_addr`, five `onestop`/`onestart` cycles, then the same at 3000000 (`rpibt_speed`). Way back: `kldunload rpi5bt`, `kenv -u hw.rpi5bt.afe`. A hang of the first HCI command with AFE on and not without it means CTS is inactive or the bit is not AFE on this block; the serial console still answers.
 
 ## 5. What is left, in sessions
 
@@ -114,7 +127,7 @@ Builds on the board are allowed; loading the module needs the owner's consent in
 | 1. Board session above, steps 1-5: build, both check modes, both use modes, ten BT_ON cycles; record U3-U8, U10, U14 in section 6 | M | Opus |
 | 2. Radio on the Pi 5 through `service rpibt` at 115200, then 3000000; `hccontrol read_bd_addr`; ten load/unload cycles of the whole chain | M | Sonnet |
 | 3. Only if U10 shows pins 24-27 not on the UART function: locate the field (U12) and decide between a `config.txt` `gpio=` line and a checked store at UART attach through the GIO owner | M | Opus |
-| 4. Hardware flow control (kobj subclass of the ns8250 class), only after the radio answers without it | M | Opus |
+| 4. Board session step 7: flow control with `hw.rpi5bt.afe=1`, U15, the radio at 3000000 | S | Sonnet |
 
 A request to the Wi-Fi project to drive `WL_ON` through this gpio(4) controller is that project's decision and not a row.
 
@@ -136,6 +149,7 @@ A request to the Wi-Fi project to drive `WL_ON` through this gpio(4) controller 
 | U12 | Layout of the pin controller words and the function numbers | check-mode reads on two boots, one with a `config.txt` `gpio=` line for one pin |
 | U13 | Unit numbers: `uart1`, `gpioc0` | **[B] before load**: only `uart0` (the PL011 console) and no `gpio` device exist; after a load: `devinfo`, `ls /dev/cuau* /dev/gpioc*` |
 | U14 | GIO bank layout: data at `+0x04`, direction at `+0x08` (1 = input) | `hw.rpi5bt.gio=1`: the direction word must show line 20 input and 28, 29 outputs; line 28 high in the data word while Wi-Fi works |
+| U15 | MCR bit 5 is auto flow control on `uarta` (as on 16750-style UARTs), with RTS gating automatic RTS | `hw.rpi5bt.afe=1`: `afe_state` "on" shows only that the bit can be stored; the radio answering at 3000000 with `afe` 1, and losing bytes or stalling with `afe` 0, is the evidence (section 4, step 7) |
 
 ## 6. What the board's firmware tables and files say
 

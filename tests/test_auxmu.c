@@ -8,6 +8,7 @@
  * formula of the BCM2835 ARM Peripherals manual, section 2.2.1.
  */
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -126,6 +127,47 @@ testBaud(void)
 	CHECK_EQ(auxMuErrorPermille(AUXMU_CLOCK, 300), 1694);
 }
 
+/* The quiet request: value first, then unit, system device, tty state. */
+static void
+testQuietDecide(void)
+{
+	struct auxMuQuietFacts f;
+
+	memset(&f, 0, sizeof(f));
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietNone);
+	f.value = 2;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietBadValue);
+	f.value = -1;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietBadValue);
+	f.value = 1;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietNoUnit);
+	f.unitFound = 1;
+	f.sysdev = 1;
+	f.ttyBusy = 1;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietSysdev);
+	f.sysdev = 0;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietBusy);
+	f.ttyBusy = 0;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietGo);
+	/* 0 never looks further, whatever the unit. */
+	f.value = 0;
+	f.ttyBusy = 1;
+	CHECK_EQ(auxMuQuietDecide(&f), auxMuQuietNone);
+}
+
+static void
+testQuietErrno(void)
+{
+
+	CHECK_EQ(auxMuQuietErrno(auxMuQuietNone), 0);
+	CHECK_EQ(auxMuQuietErrno(auxMuQuietGo), 0);
+	CHECK_EQ(auxMuQuietErrno(auxMuQuietBadValue), EINVAL);
+	CHECK_EQ(auxMuQuietErrno(auxMuQuietNoUnit), ENXIO);
+	CHECK_EQ(auxMuQuietErrno(auxMuQuietSysdev), EBUSY);
+	CHECK_EQ(auxMuQuietErrno(auxMuQuietBusy), EBUSY);
+	CHECK_EQ(auxMuQuietErrno((enum auxMuQuietVerdict)99), EINVAL);
+}
+
 int
 main(void)
 {
@@ -135,5 +177,7 @@ main(void)
 	testVerdicts();
 	testRegisters();
 	testBaud();
+	testQuietDecide();
+	testQuietErrno();
 	return (testDone("test_auxmu"));
 }

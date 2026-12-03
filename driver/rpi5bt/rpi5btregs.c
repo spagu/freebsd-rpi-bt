@@ -71,6 +71,33 @@ rpi5btMcrSanitise(uint32_t mcr)
 }
 
 /*
+ * MCR with the auto flow control bit set or cleared and every other bit
+ * kept, within the register's 8 bits.  uart(4)'s ns8250 code keeps MCR in
+ * a cache and rewrites only DTR and RTS from it (uart_dev_ns8250.c:1088-
+ * 1093), so a bit set in the cache stays across setsig.
+ */
+uint32_t
+rpi5btMcrAfe(uint32_t mcr, bool on)
+{
+
+	mcr &= 0xffu & ~(uint32_t)RPI5BT_MCR_AFE;
+	return (on ? (mcr | RPI5BT_MCR_AFE) : mcr);
+}
+
+/*
+ * The store of wrote took: the bits a 16550 reads back are as written and
+ * the AFE bit reads back set.  A block without AFE at bit 5 reads it as 0.
+ */
+bool
+rpi5btMcrAfeOk(uint32_t wrote, uint32_t readBack)
+{
+	uint32_t mask = RPI5BT_MCR_READBACK | RPI5BT_MCR_AFE;
+
+	return ((readBack & RPI5BT_MCR_AFE) != 0 &&
+	    ((wrote ^ readBack) & mask) == 0);
+}
+
+/*
  * The divisor FreeBSD's ns8250_divisor() would pick for baud on rclk,
  * or 0 when it refuses the speed (error beyond 3.0 %).
  */

@@ -38,23 +38,46 @@
  *
  * Nothing is held after the event: the registers are mapped, read,
  * written and unmapped in one go, so unload has nothing to release and
- * changes nothing.  Loaded after boot (kldload) it does nothing at all.
+ * changes nothing.  Loaded after boot (kldload) the event does nothing.
+ *
+ * The sysctl hw.rpibtaux.quiet (reads 0; nothing happens until 1 is
+ * written) repeats the quieting at run time, for rc.d/rpibt before it
+ * powers the radio off.  A close of the tty leaves the receiver on:
+ * uart_tty_close() only drops the flow control and modem lines
+ * (sys/dev/uart/uart_tty.c:177-195), and uart_mu's setsig is empty
+ * (uart_dev_mu.c:452-457); the receive interrupt stays enabled from attach
+ * (:313-316), and with the tty closed each byte is thrown away in the
+ * interrupt filter (uart_core.c:359-362).  The write is refused unless the
+ * unit is attached, no system device, and its tty fully closed; it is made
+ * under the tty lock and the unit's hardware lock, the same order as
+ * uart_tty_param() (uart_tty.c:286) takes them, so that an open cannot run
+ * in between.  The next open turns the receiver on again (tty.c:323,
+ * uart_dev_mu.c:201).
  */
 
 #include <sys/param.h>
 #include <sys/systm.h>
+#include <sys/bus.h>
 #include <sys/kernel.h>
+#include <sys/lock.h>
 #include <sys/module.h>
+#include <sys/mutex.h>
 #include <sys/sysctl.h>
+#include <sys/tty.h>
 
 #include <machine/bus.h>
 
 #include <dev/ofw/openfirm.h>
 #include <dev/ofw/ofw_bus_subr.h>
+#include <dev/uart/uart.h>
+#include <dev/uart/uart_bus.h>
 
 #include "auxmu.h"
 
 #define RPIBTAUX_PATH_MAX	128
+
+/* Name of uart_mu's class (sys/dev/uart/uart_dev_mu.c:287). */
+#define RPIBTAUX_MU_CLASS	"aux-uart"
 
 static int rpibtAuxMode = auxMuModeReport;
 
@@ -62,6 +85,11 @@ SYSCTL_NODE(_hw, OID_AUTO, rpibtaux, CTLFLAG_RD | CTLFLAG_MPSAFE, 0,
     "Mini UART boot quirk for the radio");
 SYSCTL_INT(_hw_rpibtaux, OID_AUTO, mode, CTLFLAG_RDTUN, &rpibtAuxMode, 0,
     "0 report, 1 receiver off until open, 2 also set the enable bit");
+
+static int rpibtAuxQuietSysctl(SYSCTL_HANDLER_ARGS);
+SYSCTL_PROC(_hw_rpibtaux, OID_AUTO, quiet,
+    CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_MPSAFE, NULL, 0, rpibtAuxQuietSysctl,
+    "I", "Write 1: mini UART receiver off while its tty is closed");
 
 /* One mapped node: the AUX block or the mini UART. */
 struct rpibtAuxMap {
@@ -245,6 +273,95 @@ rpibtAuxRun(void)
 		return;
 	}
 	rpibtAuxTouch(auxNode, muNode, &f, v);
+}
+
+/* The attached uart(4) unit of uart_mu, or NULL; topology lock held. */
+static struct uart_softc *
+rpibtAuxUnit(void)
+{
+	struct uart_softc *sc;
+	devclass_t dc;
+	device_t dev;
+	int i;
+
+	dc = devclass_find("uart");
+	if (dc == NULL)
+		return (NULL);
+	for (i = 0; i < devclass_get_maxunit(dc); i++) {
+		dev = devclass_get_device(dc, i);
+		if (dev == NULL || !device_is_attached(dev))
+			continue;
+		sc = device_get_softc(dev);
+		if (strcmp(sc->sc_class->name, RPIBTAUX_MU_CLASS) == 0)
+			return (sc);
+	}
+	return (NULL);
+}
+
+/*
+ * Gather the facts of a quiet request and, if the verdict allows, turn the
+ * receiver off and clear the RX FIFO.  cntl gets the control register
+ * before and after.  Called with the topology lock held, so that the unit
+ * cannot detach; takes its tty lock, then its spin lock for the writes.
+ */
+static enum auxMuQuietVerdict
+rpibtAuxQuietUnit(struct auxMuQuietFacts *f, uint32_t cntl[2])
+{
+	struct uart_softc *sc;
+	struct uart_bas *bas;
+	struct tty *tp;
+	enum auxMuQuietVerdict v;
+
+	sc = rpibtAuxUnit();
+	f->unitFound = sc != NULL && sc->sc_u.u_tty.tp != NULL;
+	if (!f->unitFound)
+		return (auxMuQuietDecide(f));
+	tp = sc->sc_u.u_tty.tp;
+	tty_lock(tp);
+	f->sysdev = sc->sc_sysdev != NULL;
+	f->ttyBusy = sc->sc_opened || sc->sc_leaving ||
+	    (tp->t_flags & (TF_OPENED | TF_OPENCLOSE | TF_GONE)) != 0;
+	v = auxMuQuietDecide(f);
+	if (v == auxMuQuietGo) {
+		bas = &sc->sc_bas;
+		mtx_lock_spin(sc->sc_hwmtx);
+		cntl[0] = bus_space_read_4(bas->bst, bas->bsh, AUXMU_CNTL);
+		bus_space_write_4(bas->bst, bas->bsh, AUXMU_CNTL,
+		    auxMuCntlQuiet(cntl[0]));
+		bus_space_write_4(bas->bst, bas->bsh, AUXMU_IIR,
+		    AUXMU_IIR_CLEAR_RX);
+		cntl[1] = bus_space_read_4(bas->bst, bas->bsh, AUXMU_CNTL);
+		mtx_unlock_spin(sc->sc_hwmtx);
+	}
+	tty_unlock(tp);
+	return (v);
+}
+
+/* hw.rpibtaux.quiet: reads 0; 1 quiets a closed mini UART, 0 does nothing. */
+static int
+rpibtAuxQuietSysctl(SYSCTL_HANDLER_ARGS)
+{
+	struct auxMuQuietFacts f;
+	enum auxMuQuietVerdict v;
+	uint32_t cntl[2] = { 0, 0 };
+	int error, value;
+
+	value = 0;
+	error = sysctl_handle_int(oidp, &value, 0, req);
+	if (error != 0 || req->newptr == NULL)
+		return (error);
+	memset(&f, 0, sizeof(f));
+	f.value = value;
+	if (value == 1) {
+		bus_topo_lock();
+		v = rpibtAuxQuietUnit(&f, cntl);
+		bus_topo_unlock();
+	} else {
+		v = auxMuQuietDecide(&f);
+	}
+	if (v == auxMuQuietGo)
+		printf("rpibtaux: quiet cntl=0x%x/0x%x\n", cntl[0], cntl[1]);
+	return (auxMuQuietErrno(v));
 }
 
 static int

@@ -6,7 +6,10 @@
  * Test program of driver/rpibtaux/rpibtaux.c against the rpibtaux shim
  * (auxk/auxshimapi.h: logic only, not kernel correctness).  Each case sets
  * up one board state, runs the module's load event and checks the log line,
- * the register file and that every mapping was released.
+ * the register file and that every mapping was released.  The quiet cases
+ * call the hw.rpibtaux.quiet handler against fake uart(4) units and check
+ * that every write is made under the topology, tty and spin locks and that
+ * none is left held.
  */
 
 #include <errno.h>
@@ -251,6 +254,130 @@ testOtherEvents(void)
 	CHECK_EQ(auxShim.writes, 0);
 }
 
+/* A board after boot: kernel running, mini UART receiving, tty closed. */
+static void
+quietReset(void)
+{
+
+	auxShimReset();
+	auxShim.cold = 0;
+}
+
+/* No lock left held, every mini UART write under all three. */
+static void
+checkLocks(void)
+{
+
+	CHECK_EQ(auxShim.topoDepth, 0);
+	CHECK_EQ(auxShim.ttyDepth, 0);
+	CHECK_EQ(auxShim.spinDepth, 0);
+	CHECK_EQ(auxShim.unlockedWrites, 0);
+}
+
+/* hw.rpibtaux.quiet: a read gives 0 and touches nothing. */
+static void
+testQuietRead(void)
+{
+
+	quietReset();
+	CHECK_EQ(auxShimQuiet(0, 0), 0);
+	CHECK_EQ(auxShim.quietRead, 0);
+	CHECK_EQ(auxShim.writes, 0);
+	CHECK_EQ(auxShim.lines, 0);
+
+	/* The sysctl layer's own error is returned as it is. */
+	quietReset();
+	auxShim.sysctlError = EFAULT;
+	CHECK_EQ(auxShimQuiet(1, 1), EFAULT);
+	CHECK_EQ(auxShim.writes, 0);
+	checkLocks();
+}
+
+/* 1 on a closed tty: receiver off, RX FIFO cleared, one line. */
+static void
+testQuietGo(void)
+{
+
+	quietReset();
+	CHECK_EQ(auxShimQuiet(1, 1), 0);
+	CHECK_EQ(auxShim.mu[8], 0x2);
+	CHECK_EQ(auxShim.mu[9], 0x300);
+	CHECK_EQ(auxShim.writes, 2);
+	CHECK(logHas("rpibtaux: quiet cntl=0x3/0x2\n"));
+	CHECK_EQ(auxShim.lines, 1);
+	CHECK_EQ(auxShim.maps, 0);
+	checkLocks();
+
+	/* The mini UART after the PL011 and a gap in the unit numbers. */
+	quietReset();
+	auxShim.maxUnit = 4;
+	auxShim.absentUnit = 1;
+	auxShim.detachedUnit = 2;
+	auxShim.muUnit = 3;
+	CHECK_EQ(auxShimQuiet(1, 1), 0);
+	CHECK_EQ(auxShim.mu[8], 0x2);
+	checkLocks();
+}
+
+/* Refusals: nothing written, the error of auxMuQuietErrno(). */
+static void
+testQuietRefused(void)
+{
+
+	quietReset();
+	CHECK_EQ(auxShimQuiet(1, 0), 0);
+	CHECK_EQ(auxShimQuiet(1, 2), EINVAL);
+	CHECK_EQ(auxShim.writes, 0);
+	CHECK_EQ(auxShim.lines, 0);
+	checkLocks();
+
+	quietReset();
+	auxShim.noDevclass = 1;
+	CHECK_EQ(auxShimQuiet(1, 1), ENXIO);
+
+	quietReset();
+	auxShim.muUnit = -1;
+	CHECK_EQ(auxShimQuiet(1, 1), ENXIO);
+
+	quietReset();
+	auxShim.detachedUnit = 1;
+	CHECK_EQ(auxShimQuiet(1, 1), ENXIO);
+
+	quietReset();
+	auxShim.muNoTty = 1;
+	CHECK_EQ(auxShimQuiet(1, 1), ENXIO);
+	CHECK_EQ(auxShim.writes, 0);
+	checkLocks();
+
+	quietReset();
+	auxShim.muSysdev = 1;
+	CHECK_EQ(auxShimQuiet(1, 1), EBUSY);
+
+	quietReset();
+	auxShim.muOpened = 1;
+	CHECK_EQ(auxShimQuiet(1, 1), EBUSY);
+
+	quietReset();
+	auxShim.muLeaving = 1;
+	CHECK_EQ(auxShimQuiet(1, 1), EBUSY);
+
+	quietReset();
+	auxShim.muTtyFlags = 0x10;		/* TF_OPENED_OUT: cuau open */
+	CHECK_EQ(auxShimQuiet(1, 1), EBUSY);
+
+	quietReset();
+	auxShim.muTtyFlags = 0x80;		/* TF_OPENCLOSE */
+	CHECK_EQ(auxShimQuiet(1, 1), EBUSY);
+
+	quietReset();
+	auxShim.muTtyFlags = 0x04;		/* TF_GONE */
+	CHECK_EQ(auxShimQuiet(1, 1), EBUSY);
+	CHECK_EQ(auxShim.writes, 0);
+	CHECK_EQ(auxShim.mu[8], 0x3);
+	CHECK_EQ(auxShim.lines, 0);
+	checkLocks();
+}
+
 int
 main(void)
 {
@@ -263,5 +390,8 @@ main(void)
 	testConsole();
 	testMapFailure();
 	testOtherEvents();
+	testQuietRead();
+	testQuietGo();
+	testQuietRefused();
 	return (testDone("rpibtaux"));
 }

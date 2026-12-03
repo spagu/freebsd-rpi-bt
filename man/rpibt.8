@@ -67,6 +67,20 @@ This path is tested on the host only.
 stops the stack, ends
 .Xr rpibtattach 8
 and powers the radio off; it is safe to run when nothing is up.
+.Pp
+With
+.Va rpibt_rx_quiet
+set, every power-off and the power cycle of the power stage are preceded
+by
+.Dq sysctl hw.rpibtaux.quiet=1 ,
+which turns the mini UART's receiver off while its tty is closed
+.Pq Xr rpibtaux 4 .
+If that write fails (module not loaded, tty still open), the radio is
+left powered,
+.Dq rpibt: receiver not quieted, radio left powered
+is printed and
+.Cm stop
+returns 1; a start fails in its power stage without a power cycle.
 .Cm status
 prints the process id of
 .Xr rpibtattach 8
@@ -124,6 +138,15 @@ The default is empty: none.
 GPIO controller of that pin.
 The default is
 .Pa /dev/gpioc0 .
+.It Va rpibt_rx_quiet
+.Dq YES
+on the mini UART route with
+.Xr rpibtaux 4
+loaded: quiet the receiver before the radio loses power, as described
+above.
+Ignored without a power pin.
+The default is
+.Dq NO .
 .It Va rpibt_firmware_dir
 Directory of the patch files.
 The default is
@@ -203,6 +226,17 @@ rpibt_gpio_device="/dev/gpioc0"
 rpibt_power_pin="29"
 .Ed
 .Pp
+Zero 2 W with the radio on the mini UART
+.Pa ( dts/rpibt-miniuart.dtso
+and
+.Xr rpibtaux 4 ;
+compiled, not run):
+.Bd -literal -offset indent
+rpibt_enable="YES"
+rpibt_tty="/dev/cuau1"
+rpibt_rx_quiet="YES"
+.Ed
+.Pp
 Start by hand:
 .Bd -literal -offset indent
 service rpibt start
@@ -212,6 +246,7 @@ hccontrol -n ubt8hci read_bd_addr
 .Sh SEE ALSO
 .Xr ng_h4 4 ,
 .Xr rpi5bt 4 ,
+.Xr rpibtaux 4 ,
 .Xr rc.conf 5 ,
 .Xr hccontrol 8 ,
 .Xr rpibtattach 8 ,

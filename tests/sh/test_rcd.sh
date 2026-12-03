@@ -5,7 +5,7 @@
 #
 # rc.d/rpibt under a fake rc.subr.  The script is copied and its one
 # ". /etc/rc.subr" line points at the fake (rc.d/rpibt itself is not
-# changed).  rpibtpower, rpibtfw, rpibtattach, service and ngctl
+# changed).  rpibtpower, rpibtfw, rpibtattach, service, ngctl and sysctl
 # are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
 # work directory makes a stub fail.  Everything goes into one ordered log.
 #   sh tests/sh/test_rcd.sh
@@ -18,7 +18,7 @@ LOG=$WORK/log
 FW=/usr/local/share/rpibt/firmware
 
 toolbox "$BIN" sed cat rm
-for c in rpibtpower rpibtfw rpibtattach service ngctl; do
+for c in rpibtpower rpibtfw rpibtattach service ngctl sysctl; do
 	cat > "$BIN/$c" <<STUB
 #!/bin/sh
 echo "$c \$*" >> "$LOG"
@@ -221,4 +221,52 @@ expectStatus "status not running" 1 "$rc"
 expectIn "status says so" "$OUT" "rpibt is not running."
 runRc bogus
 expectStatus "unknown action" 2 "$rc"
+
+# Mini UART route: the receiver is quieted before every power-off and
+# power cycle; if that fails the radio stays powered.
+QUIET="sysctl hw.rpibtaux.quiet=1"
+reset; conf rpibt_rx_quiet=YES
+runRc start
+expectStatus "rx quiet: start" 0 "$rc"
+expectEq "rx quiet: quieted before the power cycle" "$(lines "$QUIET" \
+    "$POWER cycle")" "$(head -n 2 "$LOG")"
+
+reset; conf rpibt_rx_quiet=YES
+: > "$WORK/running"
+runRc stop
+expectStatus "rx quiet: stop" 0 "$rc"
+expectEq "rx quiet: stop quiets after the tty is closed" "$(lines \
+    "service bluetooth onestop ubt8" "kill -TERM 4242" "wait_for_pids 4242" \
+    "$QUIET" "$POWER off")" "$(cat "$LOG")"
+
+reset; conf rpibt_rx_quiet=YES
+: > "$WORK/fail.sysctl"
+runRc stop
+expectStatus "rx quiet refused: stop fails" 1 "$rc"
+expectEq "rx quiet refused: radio left powered" "$(lines \
+    "service bluetooth onestop ubt8" "$QUIET" \
+    "warn: rpibt: receiver not quieted, radio left powered")" "$(cat "$LOG")"
+
+reset; conf rpibt_rx_quiet=YES
+: > "$WORK/fail.sysctl"
+runRc start
+expectStatus "rx quiet refused: start fails" 1 "$rc"
+expectEq "rx quiet refused: no power cycle, radio left as it was" "$(lines \
+    "$QUIET" "warn: rpibt: stage power failed" "$QUIET" \
+    "warn: rpibt: receiver not quieted, radio left powered")" "$(cat "$LOG")"
+
+reset; conf rpibt_rx_quiet=YES
+: > "$WORK/fail.rpibtfw"
+runRc start
+expectEq "rx quiet: failed start quiets before power-off" "$(lines \
+    "$QUIET" "$POWER cycle" "$FW1" "warn: rpibt: stage patch failed" \
+    "$QUIET" "$POWER off")" "$(cat "$LOG")"
+
+reset; conf rpibt_rx_quiet=YES rpibt_power_pin=
+runRc stop
+expectNotIn "rx quiet without a power line: no sysctl" "$LOG" sysctl
+
+reset; conf
+runRc stop
+expectNotIn "rx quiet off by default" "$LOG" sysctl
 finish

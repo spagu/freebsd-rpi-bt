@@ -32,7 +32,9 @@
 #ifdef _KERNEL
 #include <sys/param.h>
 #include <sys/systm.h>
+#include <sys/errno.h>
 #else
+#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -123,6 +125,41 @@ auxMuVerdictText(enum auxMuVerdict v)
 	if ((size_t)v >= nitems(auxMuTexts))
 		return ("?");
 	return (auxMuTexts[v]);
+}
+
+enum auxMuQuietVerdict
+auxMuQuietDecide(const struct auxMuQuietFacts *f)
+{
+
+	if (f->value == 0)
+		return (auxMuQuietNone);
+	if (f->value != 1)
+		return (auxMuQuietBadValue);
+	if (!f->unitFound)
+		return (auxMuQuietNoUnit);
+	if (f->sysdev)
+		return (auxMuQuietSysdev);
+	if (f->ttyBusy)
+		return (auxMuQuietBusy);
+	return (auxMuQuietGo);
+}
+
+int
+auxMuQuietErrno(enum auxMuQuietVerdict v)
+{
+
+	switch (v) {
+	case auxMuQuietNone:
+	case auxMuQuietGo:
+		return (0);
+	case auxMuQuietNoUnit:
+		return (ENXIO);
+	case auxMuQuietSysdev:
+	case auxMuQuietBusy:
+		return (EBUSY);
+	default:
+		return (EINVAL);
+	}
 }
 
 uint32_t

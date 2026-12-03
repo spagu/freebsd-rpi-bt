@@ -40,7 +40,10 @@ unit, so on a board whose only other UART is the console it is
 .Pa /dev/cuau1 .
 Before the probe it clears bits 7 and 5 of the modem control register if
 either is set, since the ns8250 probe refuses the device otherwise.
-Hardware flow control is not set up.
+Hardware flow control is off unless
+.Va hw.rpi5bt.afe
+is 1; see
+.Sx Flow control .
 .It Sy GIO part
 offers GIO bank 0 as a
 .Xr gpio 4
@@ -81,8 +84,30 @@ both words and refuses every later store with
 .Er EIO
 until it is loaded again.
 Unloading leaves the line at the level it last had.
+.Ss Flow control
+With
+.Va hw.rpi5bt.afe
+set to 1 the UART part uses a copy of the ns8250 class whose attach also
+sets bit 5 of the modem control register, the auto flow control bit of
+16750-style UARTs, in the register and in the copy
+.Xr uart 4
+keeps of it, and reads the register back.
+If the read-back differs, the old value is written back,
+.Va hw.rpi5bt.afe_state
+says
+.Dq not taken
+and the port runs without flow control.
+The ns8250 code rewrites the modem control register from its copy and
+changes only DTR and RTS there, so the bit stays until detach clears it.
+With the bit set the RTS bit gates automatic RTS: the first open of the
+tty raises RTS, the last close drops it, and in between the UART drives
+RTS from its receive FIFO and holds its transmitter while CTS is
+inactive.
+Termios
+.Dv CRTSCTS
+is not used and has no effect on it.
 .Sh LOADER TUNABLES
-Both are read when the module loads; both default to 0.
+All are read when the module loads; all default to 0.
 .Bl -tag -width indent
 .It Va hw.rpi5bt.uart
 .Bl -tag -width 2n -compact
@@ -108,6 +133,17 @@ attach the
 .Xr gpio 4
 controller.
 .El
+.It Va hw.rpi5bt.afe
+.Bl -tag -width 2n -compact
+.It 0
+the plain ns8250 class, no flow control.
+.It 1
+auto flow control as described in
+.Sx Flow control ;
+takes effect only with
+.Va hw.rpi5bt.uart
+set to 2.
+.El
 .El
 .Pp
 Any other value is logged and treated as 0.
@@ -126,6 +162,12 @@ or
 .Dq attached: data Ar x No dir Ar x ,
 or
 .Dq failed: before Ar x No after Ar x .
+.It Va hw.rpi5bt.afe_state
+.Dq off ,
+.Dq off: bad value ,
+.Dq on: mcr Ar x ,
+or
+.Dq not taken: wrote Ar x No read Ar x .
 .El
 .Sh FILES
 .Bl -tag -width ".Pa /dev/gpiocN" -compact
@@ -162,4 +204,10 @@ tree names (PWR_GPIO an input, WL_ON and BT_ON outputs).
 Whether the UART block runs at 96 MHz, whether its interrupt reaches the
 operating system, and the function the boot firmware leaves on the four
 UART pins are not known yet.
-Flow control is off.
+That bit 5 of the modem control register enables auto flow control on
+this UART is an assumption: no public document for the block says so,
+and the read-back shows only that the bit can be stored.
+The class's method cache is freed at unload by resetting its reference
+count, since
+.Xr uart 4
+never releases it.

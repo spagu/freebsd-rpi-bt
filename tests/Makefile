@@ -12,7 +12,7 @@
 #       `make clean` first (the objects are not rebuilt on a flag change).
 #
 #   test_h4frame, test_h4frame_rules   driver/h4frame.c
-#   test_auxmu           driver/auxmu.c (mini UART: rpibtaux verdicts, baud)
+#   test_auxmu           driver/auxmu.c (mini UART: rpibtaux verdicts, quiet requests, baud)
 #   test_bthci, test_btaddr, test_hcd, test_btplan   the pure lib files
 #   test_btuart          lib/btuart.c   (command cycle, pty fake radio)
 #   test_btuartfault     lib/btuart.c   (full queue, injected OS failures)

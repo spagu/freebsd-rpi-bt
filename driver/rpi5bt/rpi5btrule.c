@@ -92,6 +92,16 @@ rpi5btModeParse(int value)
 	}
 }
 
+/* 0 and 1 are off and on; anything else is off and gets logged. */
+enum rpi5btAfe
+rpi5btAfeParse(int value)
+{
+
+	if (value == RPI5BT_AFE_OFF || value == RPI5BT_AFE_ON)
+		return ((enum rpi5btAfe)value);
+	return (RPI5BT_AFE_BAD);
+}
+
 /*
  * The SMBIOS SKU, which the firmware writes as the board revision code
  * in up to 16 hex digits: a 32-bit new-style code of type Pi 5 Model B.
@@ -207,4 +217,26 @@ rpi5btGioText(char *buf, size_t len, enum rpi5btState state,
 	else
 		snprintf(buf, len, "failed: before 0x%08x after 0x%08x",
 		    (unsigned)word1, (unsigned)word2);
+}
+
+void
+rpi5btAfeText(char *buf, size_t len, enum rpi5btAfe afe, uint32_t wrote,
+    uint32_t readBack)
+{
+
+	switch (afe) {
+	case RPI5BT_AFE_ON:
+		snprintf(buf, len, "on: mcr 0x%02x", (unsigned)readBack);
+		break;
+	case RPI5BT_AFE_NOT_TAKEN:
+		snprintf(buf, len, "not taken: wrote 0x%02x read 0x%02x",
+		    (unsigned)wrote, (unsigned)readBack);
+		break;
+	case RPI5BT_AFE_BAD:
+		snprintf(buf, len, "off: bad value");
+		break;
+	default:
+		snprintf(buf, len, "off");
+		break;
+	}
 }

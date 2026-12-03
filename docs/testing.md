@@ -29,7 +29,7 @@ Line coverage is measured per source file: 100% of the lines of each of the 22 f
 What the host tests do not prove:
 
 - The stubs and the kernel shim are written to the documented interfaces of `libgpio(3)`, `libnetgraph(3)` and netgraph. They prove the logic of the node and the programs, not kernel correctness: locking, mbuf handling and netgraph item rules are shown only by the board run below.
-- The kernel side of `rpi5bt.ko` (`driver/rpi5bt/rpi5bt*.c` other than the two rule files) has no host test: it was only parsed against the 15.1 headers with a host compiler ([pi5.md](pi5.md) section 4).
+- The kernel side of `rpi5bt.ko` (`driver/rpi5bt/rpi5bt*.c` other than the two rule files, `rpi5bt_afe.c` included) has no host test: it was only parsed against the 15.1 headers with a host compiler ([pi5.md](pi5.md) section 4).
 - The simulated radio answers what the project expects. It is not the chip: timing, byte patterns and quirks of the real radio are not tested.
 
 ## 2. Board run of 2026-12-03, simulated radio
@@ -153,8 +153,11 @@ The FreeBSD loader shows "Hit [Enter] to boot immediately, or any other key for 
 | B4 | only if B2 showed `enables` bit 0 clear: `enable-module rpibtaux`, `set hw.rpibtaux.mode=2`, `boot` | `verdict=enable+quiet`, `enables=0x0/0x1`, `cntl=.../0x2` | as B3 |
 | B5 | after B3 (or B4) booted: `rpibtpower -f /dev/gpioc0 -p 42 on`, then `rpibtprobe -d /dev/cuau1` | the first HCI exchange on the mini UART; `vmstat -i` before and after | `rpibtpower -f /dev/gpioc0 -p 42 off` |
 | B6 | B3 three times in a row (three power-ons) | 3 of 3 boots, same register line | as B3 |
+| B7 | after B5, nothing holding `/dev/cuau1`: `vmstat -i \| grep uart1`, `rpibtpower -f /dev/gpioc0 -p 42 off`, `sleep 10`, `vmstat -i \| grep uart1` | the `uart1` count before and after: a rise of about 115200 / 10 per second means the radio pulls RX low when off (U17); no rise means the guard below is not needed | `rpibtpower ... on`, then `sysctl hw.rpibtaux.quiet=1` |
+| B8 | `rpibtpower -f /dev/gpioc0 -p 42 on`, `rpibtprobe -d /dev/cuau1`, then `sysctl hw.rpibtaux.quiet=1`, `dmesg \| tail -n 1`, `rpibtpower ... off`, `vmstat -i` twice 10 s apart | `rpibtaux: quiet cntl=0x3/0x2`; the `uart1` count stays; a second `rpibtprobe` with the radio on answers (the open turns the receiver on again) | power on and reboot |
+| B9 | the owner writes `rpibt_tty="/dev/cuau1"` and `rpibt_rx_quiet="YES"` into `/etc/rc.conf.d/rpibt`; `service rpibt onestart`, `service rpibt onestop`, five times | 5 of 5 cycles; after each `onestop` a `rpibtaux: quiet` line and no rise of the `uart1` count | `service rpibt onestop`, `rm /etc/rc.conf.d/rpibt` |
 
-Never open `/dev/cuau1` with the radio off: the open turns the receiver back on (`uart_mu_param`, `uart_dev_mu.c:201`), and from then on the module no longer helps (rpibtaux(4), BUGS). Power the radio on first (B5), and power it off only after the last close; whether its TX line falls in reset is part of U17.
+Never open `/dev/cuau1` with the radio off: the open turns the receiver back on (`uart_mu_param`, `uart_dev_mu.c:201`), and the close does not turn it off again. `uart_tty_close` only drops flow control and the modem lines (`uart_tty.c:177-195`), `uart_mu`'s `setsig` is empty (`uart_dev_mu.c:452-457`), the receive interrupt stays enabled from attach (`:313-316`), and while the tty is closed `uart_intr_rxready` throws every byte away (`uart_core.c:359-362`) **[F]**. After the last close, `sysctl hw.rpibtaux.quiet=1` turns the receiver off again (B8; [rpibtaux(4)](../man/rpibtaux.4), compiled and host-tested only), and `rc.d/rpibt` with `rpibt_rx_quiet="YES"` does that before every power-off (B9; [rpibt(8)](../man/rpibt.8), host-tested on stub commands). The baud register then holds the speed of the last open, not 0, so a low RX line costs about one interrupt per character time rather than the unbounded loop of section 2b; whether the radio's TX line falls when it is off is part of U17 (B7).
 
 **After the session:** `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`, `rm /boot/modules/rpibtaux.ko && kldxref /boot/modules`, `shutdown -r now`; Wi-Fi back and `kern.console` `ttyu0,ttyv0` as before. Record per row the count (n of n boots) and the `rpibtaux:` line.
 
