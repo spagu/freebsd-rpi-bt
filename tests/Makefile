@@ -6,6 +6,8 @@
 #       has no -lgcov, and coverage there would need a second tool chain
 #       (llvm-cov) for no gain; the root Makefile therefore runs
 #       `make test COVFLAGS= COVLIB=`: same tests, no instrumentation.
+#       tests/run-stub-tests.sh (stubs for libgpio, libnetgraph and the
+#       kernel) is skipped there: it is a Linux host aid.
 #       `make coverage` is a GCC job.  After changing COVFLAGS/COVLIB run
 #       `make clean` first (the objects are not rebuilt on a flag change).
 #
@@ -83,7 +85,10 @@ test: $(ALL)
 	@rm -f $(B)/*.gcda
 	@for t in $(ALL); do ./$$t || exit 1; done
 	@if [ -f run-sh-tests.sh ]; then sh run-sh-tests.sh || exit 1; fi
-	@if [ -f run-stub-tests.sh ]; then sh run-stub-tests.sh || exit 1; fi
+	@if [ -f run-stub-tests.sh ]; then \
+	    if [ "`uname -s`" = FreeBSD ]; then \
+	        echo "skipped: stub tests (the stubs stand in for the FreeBSD libraries and headers FreeBSD has; make tools builds that code)"; \
+	    else sh run-stub-tests.sh || exit 1; fi; fi
 
 coverage: test
 	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan
