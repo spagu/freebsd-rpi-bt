@@ -65,6 +65,10 @@ rpibt_power_flags="-H -I"
 
 Then `service rpibt start`, `service rpibt status`, `hccontrol -n ubt8hci read_bd_addr`. Every variable: `man rpibt`. The radio's UART must first be freed from the console: [docs/hardware.md](docs/hardware.md) section 5.
 
+`rpibtfw` and `rc.d/rpibt` refuse a UART speed above 115200 while the PL011 has no baud clock ([docs/uart-speed.md](docs/uart-speed.md)). `rpibtfw -S auto` reads the board serial itself, and `-q` on `rpibtfw` and `rpibtprobe` prints `key=value` lines for scripts.
+
+Host tests: `make test` and `make coverage` from the root work with GNU make (Linux) and BSD make (FreeBSD). See [docs/testing.md](docs/testing.md).
+
 ## Repository layout
 
 A monorepo.

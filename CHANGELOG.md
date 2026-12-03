@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `rpibtfw -S auto` reads the board serial number itself (`lib/btboard.c`); `rc.d/rpibt` and `tools/radio-test.sh` no longer parse `ofwdump` output themselves.
+- `rpibtfw` refuses a speed above 115200 when `dev.uart.N.rclk` is 0, exits with status 78 and sends nothing to the radio. The new `rpibtfw -c` checks a speed without touching the radio, and `rc.d/rpibt` runs it before the power cycle. Tested on the host against stand-in `ofwdump` and `sysctl`; not run on a board.
+- `rpibtfw -q` and `rpibtprobe -q` print `key=value` lines for scripts. Output without `-q` is unchanged.
+- Root `GNUmakefile`: `make test`, `make coverage` and `make clean` work from the repository root with GNU make on Linux. Other targets still need BSD make and say so. `tests/sh/test_make.sh` checks this; the BSD part has not been run since this change.
 - `tools/radio-test.sh` and `tools/radio-test-lib.sh`: on-board test script for the first sessions against the real radio (stages power, probe, patch, attach, stack; N cycles, each undone in reverse and checked; one summary line per cycle; log flushed before every step; refuses the console UART and a running rc.d start). Installed to `PREFIX/share/rpibt/`. Host tests with stub commands: 156 checks in `tests/sh/test_radio_test.sh` and `test_radio_test_fail.sh`; `tests/sh/test_make.sh` covers the install paths. Not run on a board.
 - [docs/uart-speed.md](docs/uart-speed.md) and `dts/rpibt-uart-clock.dtso`: how `rclk` of the PL011 can become non-zero without a kernel rebuild (a `clock-frequency` overlay, nothing else for a non-console UART), divisor table, flow control options, untested procedure for the Zero 2 W. Read from sources only; the overlay is not compiled or booted.
 - **Code complete; nothing has run against the real radio (2026-12-03).**
