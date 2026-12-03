@@ -71,6 +71,12 @@ printf 'Args:\t{ bytesRecv=1 pcktsRecv=3 bytesSent=2 pcktsSent=4 badIndicator=1 
 run -s attach
 expectIn "errors is the sum of the seven counters" "$OUT" "rx=3 tx=4 errors=28"
 
+# The reply as ngctl prints it on a board: counters at zero are left out.
+reset
+printf 'Args:\t{ bytesRecv=144 pcktsRecv=14 bytesSent=303 pcktsSent=11 }\n' > "$WORK/out.ngctl.1"
+run -s attach
+expectIn "absent counters are zero" "$OUT" "rx=14 tx=11 errors=0"
+
 # Every variable ends up in the arguments.
 reset
 : > "$WORK/ng_h4.ko"

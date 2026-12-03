@@ -55,7 +55,7 @@ readAddr() {
 }
 
 # statLine label: get_stat into the summary keys (Rx, Tx, DropsIn, DropsOut,
-# Errors) with the label as prefix; status 1 if ngctl failed.
+# Errors) with the label as prefix; status 1 if there was no reply.
 statLine() {
 	if ! btStat; then
 		btKey "${1}Stat" failed
@@ -67,8 +67,7 @@ statLine() {
 	btKey "${1}DropsOut" "$(btStatField dropsOut)"
 	errs=0
 	for f in badIndicator oversize skipped idleResets errorsOut; do
-		v=$(btStatField $f)
-		errs=$((errs + ${v:-0}))
+		errs=$((errs + $(btStatField $f)))
 	done
 	btKey "${1}Errors" "$errs"
 }

@@ -24,9 +24,9 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 ## State
 
-**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts and stops the stack, and `hccontrol` reads the address and version. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
+**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, and an inquiry finds devices nearby. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
 
-**Not run:** the radio on a Pi 4, inquiry, `l2ping`, pairing, Low Energy, coexistence with Wi-Fi and start at boot. The full list: [docs/testing.md](docs/testing.md) section 3.
+**Not run:** the radio on a Pi 4, `l2ping`, pairing, Low Energy and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
 
 ## Boards
 

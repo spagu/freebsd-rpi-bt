@@ -96,6 +96,22 @@ printf 'Args:\t{ badIndicator=1 oversize=2 skipped=0 idleResets=0 dropsIn=3 drop
 run stack-test.sh -n 1 -r 1
 expectIn "error counters summed" "$OUT" "beforeErrors=7"
 
+# The reply as ngctl prints it on a board: counters at zero are left out.
+reset
+printf 'Rec'"'"'d response "get_stat" (1) from "[e5]:":\nArgs:\t{ bytesRecv=144 pcktsRecv=14 bytesSent=303 pcktsSent=11 }\n' > "$W/out.ngctl.msg"
+run stack-test.sh -n 1 -r 1
+expectStatus "zero counters left out" 0 "$rc"
+expectIn "absent counters are zero" "$OUT" "beforeRx=14 beforeTx=11 beforeDropsIn=0 beforeDropsOut=0 beforeErrors=0"
+reset
+printf 'Args:\t{}\n' > "$W/out.ngctl.msg"
+run stack-test.sh -n 1 -r 1
+expectIn "every counter at zero" "$OUT" "beforeRx=0 beforeTx=0 beforeDropsIn=0 beforeDropsOut=0 beforeErrors=0"
+reset
+echo 'ngctl: send msg: No such file or directory' > "$W/out.ngctl.msg"
+run stack-test.sh -n 1 -r 1
+expectStatus "reply without Args" 1 "$rc"
+expectIn "no Args line fails the check" "$OUT" "check counters: 0 of 1 FAILED"
+
 reset
 run stack-test.sh -n 1 -r 1 -I
 expectStatus "inquiry" 0 "$rc"

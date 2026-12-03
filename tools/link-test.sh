@@ -72,7 +72,8 @@ readAddr() {
 	btHciRead read_bd_addr && printf '%s\n' "$hciOut" | grep -Eq 'BD_ADDR: *([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}'
 }
 
-# dropsOf label: ng_h4 counters into keys (none for an empty label); sets dIn and dOut (empty if not read).
+# dropsOf label: ng_h4 counters into keys (none for an empty label); sets
+# dIn and dOut (empty if there was no reply); status 1 without a reply.
 dropsOf() {
 	dIn=
 	dOut=
@@ -83,7 +84,7 @@ dropsOf() {
 		btKey "${1}DropsIn" "$dIn"
 		btKey "${1}DropsOut" "$dOut"
 	fi
-	[ -n "$dIn" ] && [ -n "$dOut" ]
+	return 0
 }
 
 btStackIsUp && btStackStop
@@ -91,7 +92,7 @@ btStackStart
 if btStackIsUp; then up=1; else up=0; fi
 btCheck start "$up" 1 "service $btService onestart did not leave it running"
 if dropsOf before; then st=1; else st=0; fi
-btCheck countersBefore "$st" 1 "get_stat failed or has no dropsIn, dropsOut"
+btCheck countersBefore "$st" 1 "get_stat failed or gave no Args line"
 
 # Pairing: hcsecd answers the PIN request of the peer from the scratch file.
 conf=$btWork/hcsecd.conf
@@ -128,7 +129,7 @@ if [ "$records" -ge 1 ]; then sdp=1; else sdp=0; fi
 btCheck sdp "$sdp" 1 "sdpcontrol browse failed or listed no record"
 
 if dropsOf after; then st=1; else st=0; fi
-btCheck countersAfter "$st" 1 "get_stat failed or has no dropsIn, dropsOut"
+btCheck countersAfter "$st" 1 "get_stat failed or gave no Args line"
 btCheck dropsIn "$((${dIn:-1} == 0))" 1 "dropsIn after the l2ping run: ${dIn:-?}"
 btCheck dropsOut "$((${dOut:-1} == 0))" 1 "dropsOut after the l2ping run: ${dOut:-?}"
 

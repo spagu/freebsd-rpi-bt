@@ -107,6 +107,18 @@ expectIn "counters before fail" "$OUT" "check countersBefore: 0 of 1 FAILED"
 expectIn "drops fail without counters" "$OUT" "check dropsIn: 0 of 1 FAILED"
 expectIn "no sums" "$OUT" "cycleDropsInSum=0"
 
+# The reply as ngctl prints it on a board: counters at zero are left out.
+reset
+printf 'Args:\t{ bytesRecv=144 pcktsRecv=14 bytesSent=303 pcktsSent=11 }\n' > "$W/out.ngctl.msg"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "zero counters left out" 0 "$rc"
+expectIn "absent drops are zero" "$OUT" "beforeDropsIn=0 beforeDropsOut=0"
+reset
+echo 'no such node' > "$W/out.ngctl.msg"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "reply without Args" 1 "$rc"
+expectIn "no Args line fails the check" "$OUT" "check countersBefore: 0 of 1 FAILED"
+
 reset
 : > "$W/fail.hccontrol.read_bd_addr"
 run link-test.sh -a $PEER -c 2 -n 2

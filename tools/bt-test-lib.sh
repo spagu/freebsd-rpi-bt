@@ -158,14 +158,19 @@ btHciRead() {
 	return 0
 }
 
-# btStat: ngctl get_stat of btNode into btStatText; status 1 when ngctl failed.
+# btStat: ngctl get_stat of btNode into btStatText; status 1 when ngctl
+# failed or the reply has no "Args:" line.
 btStat() {
 	btStatText=$(ngctl msg "${btNode}:" get_stat 2>&1) || return 1
+	printf '%s\n' "$btStatText" | grep -q '^Args:'
 }
 
-# btStatField name: the number after name= in btStatText, empty if absent.
+# btStatField name: the number after name= in btStatText.  ngctl leaves out
+# every counter that is zero (a node with all of them at zero answers
+# "Args: {}"), so an absent name prints 0.
 btStatField() {
-	printf '%s\n' "$btStatText" | sed -n "s/.*[ {]$1=\\([0-9][0-9]*\\).*/\\1/p" | head -n 1
+	btField=$(printf '%s\n' "$btStatText" | sed -n "s/.*[ {]$1=\\([0-9][0-9]*\\).*/\\1/p" | head -n 1)
+	echo "${btField:-0}"
 }
 
 # btStackIsUp, btStackStart, btStackStop: the rc.d script of this project.

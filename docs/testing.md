@@ -211,17 +211,41 @@ What the trace and the probes around it add ([chip.md](chip.md) section 10 has t
 
 After the run: `rpibt is running (node ubt8)`, `hccontrol -n ubt8hci read_bd_addr` answers, HCI revision 0x1fc, Wi-Fi associated.
 
+## 2g. Board run: stack-test.sh and the first inquiry on the Zero 2 W
+
+Same board and route as 2e and 2f, with the permanent configuration: the stack started at boot, `/etc/rc.conf.d/rpibt` as in 2e. Measured **[R]**.
+
+`sh stack-test.sh -I`, twice: `service rpibt onestart`, ten `hccontrol read_bd_addr`, `get_stat`, ten cycles of `onestop`, `onestart` and one read each, `get_stat` again, then one `hccontrol inquiry`. The first run used the scripts as installed, the second the corrected counter reader described below.
+
+| Check | Run 1 | Run 2 |
+| --- | --- | --- |
+| `start` | 1 of 1 | 1 of 1 |
+| `readBdAddr`, `addressStable` | 10 of 10, 10 of 10 | 10 of 10, 10 of 10 |
+| `stopClean` (node gone after `onestop`) | 10 of 10 | 10 of 10 |
+| `cycle` (`read_bd_addr` after `onestart`) | 10 of 10 | 10 of 10 |
+| `counters`, `countersAfter` | 1 of 1, 1 of 1 | 1 of 1, 1 of 1 |
+| error counters before and after | 0 and 0 | 0 and 0 |
+| `inquiry`, responses | 1 of 1, 2 | 1 of 1, 2 |
+| time | 57.6 s | 57.8 s |
+
+Eleven starts per run, 22 in all, each ending with a controller that answers `read_bd_addr`; the address stays the same (prefix d8:3a:dd). The inquiry finds two phones in the room, class 5a:02:0c, `Inquiry complete. Status: No error [00]`; the same answer once more by hand between the runs. Packets after the last start: 10 received and 10 sent; before the cycles 19 and 19.
+
+**What `ngctl` prints.** The `get_stat` reply on the board leaves out every counter that is zero: `Args: { bytesRecv=144 pcktsRecv=14 bytesSent=303 pcktsSent=11 }`, and after `reset_stat` only `Args: {}`. The scripts expected all eleven names. In run 1 `stack-test.sh` printed empty `DropsIn` and `DropsOut` keys, `link-test.sh` would have failed its counter checks on a clean link, and `radio-test.sh` would have failed every `attach` cycle as `counters-parse`. Now one reader in `tools/bt-test-lib.sh` takes an absent counter as 0 and needs only the `Args:` line; run 2 shows `beforeDropsIn=0 beforeDropsOut=0`.
+
+The `uart1` interrupt count rose by 4612494 over the eleven starts of run 2, about 419 thousand per start, the same rate as in 2e and 2f. Not looked into.
+
+After the runs: `rpibt is running (node ubt8)`, no new kernel messages besides the `rpibtaux: quiet` lines, Wi-Fi associated.
+
 ## 3. Not run yet
 
-Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six start and stop cycles, and six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`. Each row below is one board session still needed.
+Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g). Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
-| The scripts of this section's kind on the real radio: `tools/stack-test.sh`, `tools/radio-test.sh` stages beyond `power` | the board on the mini UART route; `tools/stack-test.sh` goes through `service rpibt`, which takes `rpibt_rts_pin`; `tools/radio-test.sh` needs `RPIBT_RTS_PIN=31` |
+| `tools/radio-test.sh` stages beyond `power` on the real radio | the board on the mini UART route; `RPIBT_RTS_PIN=31` |
 | Error counters of the `ng_h4` node under real traffic | as above; script `tools/link-test.sh` |
 | PL011 transmit under route B: register snapshot and firmware power state (section 2d) | the owner at the board; consent to change `config.txt` and to load `rpibtuart` |
 | Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set; on the mini UART route `rpibtfw` refuses a speed whose divisor misses by more than 2% |
-| Inquiry | as above and a second Bluetooth device in range; `tools/stack-test.sh -I` |
 | `l2ping` | as above and a second Bluetooth device that answers; `tools/link-test.sh` |
 | Pairing | as above and a second Bluetooth device; `tools/link-test.sh` |
 | Low Energy | as above and a second Bluetooth device with Low Energy; `tools/le-test.sh` |
@@ -275,7 +299,7 @@ The first passing cycle is the reference: a later passing cycle with another ver
 
 Safety: exit 2 before anything is touched if `RPIBT_TTY` is the system console (`kern.console` names `ttyu0` for `/dev/cuau0`; HCI bytes would mix with kernel messages) unless `RPIBT_ALLOW_CONSOLE=1`, or if `rpibt` is running from `rc.d` (live pid in the pid file). INT, TERM and HUP undo the current cycle and power the radio off. The script never edits `config.txt` or any boot file.
 
-Output it parses, to check on the board: `rpibtprobe -q` and `rpibtfw -q` (the script passes `-q`) print one `key=value` line per fact, and the script reads only those: `lmpSubversion` and `address` from `rpibtprobe`; `lmpSubversionBefore`, `lmpSubversionAfter`, `address` and `timeMs` from `rpibtfw`. The prose output of the two tools is not read. `ngctl msg <node>: get_stat` fields `name=number` separated by blanks (`bytesRecv=97 pcktsRecv=10 ...`), any layout around them is ignored; `hccontrol read_bd_addr` the last `xx:xx:xx:xx:xx:xx` on any line. A get_stat reply without the eleven names fails the cycle as `counters-parse`. The key names are read in `tools/rpibtprobe.c` and `tools/rpibtfw.c` and checked against stand-in tools in the host tests; the two programs print these keys against the real radio (section 2f). `get_stat` and `hccontrol` output have not been through this script on a board.
+Output it parses, to check on the board: `rpibtprobe -q` and `rpibtfw -q` (the script passes `-q`) print one `key=value` line per fact, and the script reads only those: `lmpSubversion` and `address` from `rpibtprobe`; `lmpSubversionBefore`, `lmpSubversionAfter`, `address` and `timeMs` from `rpibtfw`. The prose output of the two tools is not read. `ngctl msg <node>: get_stat` fields `name=number` separated by blanks (`bytesRecv=97 pcktsRecv=10 ...`), any layout around them is ignored; `hccontrol read_bd_addr` the last `xx:xx:xx:xx:xx:xx` on any line. `ngctl` leaves out every counter that is zero (section 2g), so an absent name counts as 0; a reply without an `Args:` line fails the cycle as `counters-parse`. The key names are read in `tools/rpibtprobe.c` and `tools/rpibtfw.c` and checked against stand-in tools in the host tests; the two programs print these keys against the real radio (section 2f). `get_stat` and `hccontrol` output have been through `stack-test.sh` on a board (section 2g), not yet through this script.
 
 ## 4a. Scripts for the remaining sessions
 

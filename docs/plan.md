@@ -2,7 +2,7 @@
 
 Goal: the Bluetooth radio of the Raspberry Pi Zero 2 W, Pi 4 Model B and Pi 5 Model B usable from FreeBSD's own Bluetooth stack (`ng_hci(4)` and above), started from `rc.conf(5)`.
 
-State: all code is written and host-tested, the module and the programs build on all three boards, and on the Zero 2 W with the radio on the mini UART the patch loads into the real radio and `hccontrol` reads the address and version through `ng_h4`. The Pi 4 radio and everything above reading the address (inquiry, `l2ping`, pairing, Low Energy, coexistence) have not run. What is proven and what is not: [testing.md](testing.md). The facts behind this plan are in [background.md](background.md), [findings.md](findings.md), [chip.md](chip.md) and [hardware.md](hardware.md).
+State: all code is written and host-tested, the module and the programs build on all three boards, and on the Zero 2 W with the radio on the mini UART the patch loads into the real radio and `hccontrol` reads the address and version through `ng_h4`; the stack starts at boot and an inquiry finds devices. The Pi 4 radio and the data link (`l2ping`, pairing, Low Energy, coexistence) have not run. What is proven and what is not: [testing.md](testing.md). The facts behind this plan are in [background.md](background.md), [findings.md](findings.md), [chip.md](chip.md) and [hardware.md](hardware.md).
 
 ## Constraints set by the project owner
 

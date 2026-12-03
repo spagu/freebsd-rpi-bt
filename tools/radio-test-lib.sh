@@ -102,28 +102,22 @@ attachStop() {
 	done
 }
 
-# statField name: the number after "name=" in the ngctl get_stat output.
-statField() {
-	printf '%s\n' "$stepOut" | tr -s ' \t{}' '\n' |
-	    sed -n "s/^$1=\([0-9][0-9]*\)\$/\1/p" | head -n 1
-}
-
 # readCounters: ngctl get_stat as a step; sets rx, tx, errs (all or none).
+# The reply is read by btStatField of bt-test-lib.sh: a counter ngctl left
+# out is zero.  A reply without an "Args:" line fails as counters-parse.
 readCounters() {
 	step counters ngctl msg "${node}:" get_stat || return 1
-	newRx=$(statField pcktsRecv)
-	newTx=$(statField pcktsSent)
+	btStatText=$stepOut
+	if ! printf '%s\n' "$btStatText" | grep -q '^Args:'; then
+		failedStep=${failedStep:-counters-parse}
+		logLine "get_stat output has no Args line"
+		return 1
+	fi
 	newErrs=0
 	for f in badIndicator oversize skipped idleResets dropsIn dropsOut errorsOut; do
-		v=$(statField "$f")
-		if [ -z "$v" ] || [ -z "$newRx" ] || [ -z "$newTx" ]; then
-			failedStep=${failedStep:-counters-parse}
-			logLine "get_stat output lacks $f, pcktsRecv or pcktsSent"
-			return 1
-		fi
-		newErrs=$((newErrs + v))
+		newErrs=$((newErrs + $(btStatField "$f")))
 	done
-	rx=$newRx tx=$newTx errs=$newErrs
+	rx=$(btStatField pcktsRecv) tx=$(btStatField pcktsSent) errs=$newErrs
 }
 
 # cleanCheck: nothing of the cycle is left; names what is.
