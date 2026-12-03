@@ -3,8 +3,8 @@
  *
  * Copyright (c) 2026 The freebsd-rpi-bt authors
  *
- * Host tests of lib/btboard.c: serial number text, tty unit, baud clock
- * through stand-in ofwdump and sysctl programs found on PATH.
+ * Host tests of lib/btboard.c: serial number text, tty unit, baud clock and
+ * mini UART through stand-in ofwdump and sysctl programs found on PATH.
  */
 
 #include <stdio.h>
@@ -100,6 +100,13 @@ testUnit(void)
 	CHECK_EQ(btSpeedNeedsClock(921600, 0), 1);
 	CHECK_EQ(btSpeedNeedsClock(921600, 48000000UL), 0);
 	CHECK_EQ(btSpeedNeedsClock(9600, 0), 0);
+	/* Mini UART: uart_mu's divisor of 250 MHz, at most 2% off. */
+	CHECK_EQ(btMiniUartError(460800), 3);
+	CHECK_EQ(btMiniUartSpeedOk(115200), 1);
+	CHECK_EQ(btMiniUartSpeedOk(921600), 1);
+	CHECK_EQ(btMiniUartSpeedOk(1500000), 1);
+	CHECK_EQ(btMiniUartSpeedOk(1000000), 0);
+	CHECK_EQ(btMiniUartSpeedOk(3000000), 0);
 }
 
 static void
@@ -137,6 +144,19 @@ testReaders(void)
 	stub(dir, "sysctl", "exit 1");
 	CHECK_EQ(btUartRclk("/dev/cuau0", &rclk), -1);
 	CHECK_EQ(btUartRclk("/dev/pts/1", &rclk), -1);
+	CHECK_EQ(btUartIsMiniUart("/dev/cuau1"), 0);
+
+	/* The kind of UART: only the mini UART's exact description counts. */
+	stub(dir, "sysctl", "[ \"$2\" = dev.uart.1.%desc ] && "
+	    "echo 'BCM2835 Mini-UART'");
+	CHECK_EQ(btUartIsMiniUart("/dev/cuau1"), 1);
+	CHECK_EQ(btUartIsMiniUart("/dev/ttyu1"), 1);
+	CHECK_EQ(btUartIsMiniUart("/dev/cuau0"), 0);
+	CHECK_EQ(btUartIsMiniUart("/dev/pts/1"), 0);
+	stub(dir, "sysctl", "echo 'ARM PL011 UART'");
+	CHECK_EQ(btUartIsMiniUart("/dev/cuau0"), 0);
+	stub(dir, "sysctl", "echo 'BCM2835 Mini-UART x'");
+	CHECK_EQ(btUartIsMiniUart("/dev/cuau0"), 0);
 
 	fault.popenFail = 1;
 	CHECK_EQ(btOfwSerial(out, sizeof(out)), -1);

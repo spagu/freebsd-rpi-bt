@@ -37,6 +37,9 @@
 // boots); the way back needed the SD card in another computer. Cause not
 // known (docs/testing.md, section 2b). Try it only with a listener on the
 // PL011 console started before power-on, to stop the FreeBSD loader.
+// The procedure for the next try, with set hint.uart.1.disabled=1 and the
+// rpibtaux module (receiver off until the tty is opened, rpibtaux(4)), is
+// docs/testing.md, section 2c.
 
 /dts-v1/;
 /plugin/;

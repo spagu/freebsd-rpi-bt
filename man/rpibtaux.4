@@ -1,0 +1,139 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBTAUX 4
+.Os
+.Sh NAME
+.Nm rpibtaux
+.Nd boot-time quirk for the mini UART that carries the Bluetooth radio
+.Sh SYNOPSIS
+In
+.Xr loader.conf 5 :
+.Bd -literal -offset indent
+rpibtaux_load="YES"
+hw.rpibtaux.mode="1"
+.Ed
+.Sh DESCRIPTION
+On a Raspberry Pi Zero 2 W or Pi 4 whose radio is moved to the mini UART
+.Pq Pa dts/rpibt-miniuart.dtso ,
+.Xr uart 4
+attaches its
+.Li uart_mu
+driver to the mini UART and turns on the receive interrupt, without touching
+the receiver itself or the baud register.
+The mini UART reads a low RX line as a stream of 0x00 characters, at
+31.25 Mbaud while its baud register still holds its reset value of 0.
+.Pp
+The
+.Nm
+module runs once, when it is loaded by
+.Xr loader 8 ,
+after the kernel has read its tunables and before
+.Xr uart 4
+attaches and interrupts are enabled.
+It prints the AUX and mini UART registers on one line and, if
+.Va hw.rpibtaux.mode
+asks for it, turns the mini UART's receiver off and empties its receive FIFO.
+The first open of the tty turns the receiver back on, since
+.Li uart_mu
+writes the control register whenever the line is set up.
+.Pp
+The module acts only when the root node of the device tree is compatible with
+.Qq brcm,bcm2837
+or
+.Qq brcm,bcm2711 ,
+both
+.Qq brcm,bcm2835-aux
+and
+.Qq brcm,bcm2835-aux-uart
+nodes exist, the mini UART node is
+.Qq okay ,
+and the mini UART is not the console
+.Po
+.Va hw.uart.console
+or
+.Va hw.fdt.console
+set, a
+.Pa /chosen
+property naming it, or the alias
+.Li serial0
+pointing at it
+.Pc .
+Otherwise it writes nothing.
+Loaded with
+.Xr kldload 8
+after boot it does nothing at all.
+.Pp
+The registers are mapped, read, written and unmapped within the load event.
+Unloading the module releases nothing and restores nothing.
+.Sh LOADER TUNABLES
+.Bl -tag -width ".Va hw.rpibtaux.mode"
+.It Va hw.rpibtaux.mode
+.Bl -tag -width "0" -compact
+.It 0
+Default.
+Read and print the registers, write nothing.
+.It 1
+Also turn the receiver off and empty the receive FIFO, if the mini UART
+is enabled in
+.Li AUX_ENABLES .
+.It 2
+As 1, but first set the mini UART bit of
+.Li AUX_ENABLES
+if the firmware left it clear; the SPI bits are kept.
+.El
+Any other value is treated as 0.
+The value can be read back with
+.Xr sysctl 8 .
+.El
+.Sh DIAGNOSTICS
+One line at load:
+.Bd -literal -offset indent
+rpibtaux: verdict=quiet mode=1 irq=0x1/0x0 enables=0x1/0x1 ier=0x0
+    cntl=0x3/0x2 stat=0x80301/0x300 baud=0 rate=31250000
+.Ed
+.Pp
+Pairs are the value before and after the module's writes.
+.Va baud
+is the raw baud register,
+.Va rate
+the line speed it gives at 250 MHz.
+A verdict of
+.Li late ,
+.Li board ,
+.Li nonode ,
+.Li noaux
+or
+.Li nomap
+means nothing was read;
+.Li report ,
+.Li badmode ,
+.Li disabled
+and
+.Li console
+mean the registers were read and not written;
+.Li quiet
+and
+.Li enable+quiet
+mean the module wrote them.
+.Sh SEE ALSO
+.Xr uart 4 ,
+.Xr loader.conf 5 ,
+.Xr rpibt 8 ,
+.Xr rpibtfw 8
+.Pp
+.Pa docs/hardware.md ,
+section 5, and
+.Pa docs/testing.md ,
+section 2c, of the source tree.
+.Sh BUGS
+Compiled and tested on the host against a stand-in kernel only; not built
+on a board, not loaded on one.
+Whether it lets a Zero 2 W boot with the radio on the mini UART is the
+question it exists to answer.
+.Pp
+After boot the module has no effect: if the radio holds the RX line low
+while it is powered off and the tty has been opened once, the receiver
+is on again.

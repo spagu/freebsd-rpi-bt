@@ -27,8 +27,9 @@
 
 /*
  * What the tools ask the board: the serial number of the node tree
- * (ofwdump) and the baud clock of the UART (sysctl dev.uart.N.rclk).  The
- * parsers are pure; the readers run the two programs found on PATH.
+ * (ofwdump), the baud clock of the UART (sysctl dev.uart.N.rclk) and
+ * whether the UART is the mini UART (sysctl dev.uart.N.%desc).  The parsers
+ * are pure; the readers run the two programs found on PATH.
  */
 
 #ifndef BTBOARD_H
@@ -67,5 +68,21 @@ int btUartRclk(const char *path, unsigned long *rclk);
 
 /* 1 if speed cannot be set because the UART has no baud clock (rclk 0). */
 int btSpeedNeedsClock(uint32_t speed, unsigned long rclk);
+
+/* What uart(4) calls the mini UART (sys/dev/uart/uart_dev_mu.c:421). */
+#define BT_MINI_UART_DESC	"BCM2835 Mini-UART"
+
+/*
+ * 1 if the tty is a mini UART unit (dev.uart.N.%desc); 0 if it is another
+ * UART or the question has no answer.
+ */
+int btUartIsMiniUart(const char *path);
+
+/*
+ * The mini UART ignores rclk: uart_mu divides a fixed 250 MHz.  Its error
+ * at speed, in thousandths, and 1 if that is within AUXMU_ERROR_MAX.
+ */
+uint32_t btMiniUartError(uint32_t speed);
+int btMiniUartSpeedOk(uint32_t speed);
 
 #endif /* BTBOARD_H */

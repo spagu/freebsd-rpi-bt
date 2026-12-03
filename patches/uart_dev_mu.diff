@@ -1,0 +1,80 @@
+uart(4) mini UART (uart_dev_mu.c): receiver off until the first open,
+baud divisor as the BCM2835 manual gives it.
+
+Against FreeBSD releng/15.1, sys/dev/uart/uart_dev_mu.c.  Apply from the
+top of a source tree with: patch -p1 < uart_dev_mu.diff
+
+Status: compiled nowhere yet, not run.  Written from the FreeBSD source
+and the BCM2835 ARM Peripherals manual (sections 2.1.1, 2.2.1, 2.2.2);
+the board session that tests the rpibtaux module (docs/testing.md,
+section 2c) also decides whether this goes upstream.
+
+1. uart_mu_bus_attach() enables the receive interrupt (lines 315-316) but
+   never touches AUX_MU_CNTL_REG; for a unit that is not the console the
+   receiver stays in whatever state the firmware left.  The mini UART
+   takes every frame time its RX line is low as a 0x00 character (manual
+   2.2.1), and its baud register reads 0 after reset, 31.25 Mbaud at
+   250 MHz (2.1.1).  A peripheral that holds the line low while it is
+   powered off can then fill the FIFO faster than uart_intr() empties
+   it: uart_intr() loops while ipend is non-zero (uart_core.c:433) and
+   bcm2835_intc_intr() loops while any source is pending
+   (bcm2835_intr.c:218-229).  The change keeps the receiver off for
+   units that are not system devices until uart_mu_param() runs at the
+   first open (tty.c:323, uart_tty.c:286, uart_dev_mu.c:201).
+
+2. uart_mu_param() writes CPU_CLOCK / (8 * baudrate), truncated; the
+   manual's formula is clock / (8 * (reg + 1)).  At 250 MHz the old value
+   is 0.27% slow at 115200 and 2.3% slow at 1000000; the rounded reg - 1
+   is 0.1% and 0.8% fast there (460800 keeps its value, 0.27% slow).
+
+Not in this patch: uart_mu never sets the mini UART bit of AUX_ENABLES
+(0x7e215004) and relies on the firmware for it.  That register is outside
+the node's reg range; in the device tree it belongs to the
+brcm,bcm2835-aux node, which the uart node names in its clocks property
+and for which FreeBSD has no driver.
+
+--- a/sys/dev/uart/uart_dev_mu.c
++++ b/sys/dev/uart/uart_dev_mu.c
+@@ -188,13 +188,21 @@
+ 
+ 	__uart_setreg(bas, AUX_MU_LCR_REG, line);
+ 
+-	/* See 2.2.1 BCM2835-ARM-Peripherals baudrate */
++	/*
++	 * See 2.2.1 BCM2835-ARM-Peripherals baudrate:
++	 * baudrate = clock / (8 * (AUX_MU_BAUD_REG + 1)).
++	 * Round to the nearest divisor and clamp to the 16-bit register.
++	 */
+ 	if (baudrate != 0) {
+-		baud = CPU_CLOCK / (8 * baudrate);
++		baud = (CPU_CLOCK / 8 + baudrate / 2) / baudrate;
++		if (baud > 0)
++			baud--;
++		if (baud > 0xFFFF)
++			baud = 0xFFFF;
+ 		/* XXX	
+ 		 *  baud = cpu_clock() / (8 * baudrate);
+ 		 */
+-		__uart_setreg(bas, AUX_MU_BAUD_REG, ((uint32_t)(baud & 0xFFFF)));
++		__uart_setreg(bas, AUX_MU_BAUD_REG, baud);
+ 	}
+ 
+ 	/* re-enable UART */
+@@ -309,6 +317,17 @@
+ 
+ 	psc = (struct uart_mu_softc *)sc;
+ 	bas = &sc->sc_bas;
++	/*
++	 * Unless this is the console or another system device, keep the
++	 * receiver off until the first open, which turns it back on in
++	 * uart_mu_param().  The mini UART takes every frame time its RX
++	 * line is low as a 0x00 character, and its baud register is 0
++	 * after reset (31.25 Mbaud at 250 MHz); a line held low by a
++	 * peripheral that is powered off then fills the FIFO faster than
++	 * uart_intr() can empty it.
++	 */
++	if (sc->sc_sysdev == NULL)
++		__uart_setreg(bas, AUX_MU_CNTL_REG, CNTL_TXENAB);
+ 	/* Clear interrupts */
+ 	__uart_setreg(bas, AUX_MU_IIR_REG, IIR_CLEAR);
+ 	/* Enable interrupts */

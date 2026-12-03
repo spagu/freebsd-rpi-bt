@@ -13,6 +13,9 @@ opt_*.h
 /driver/@
 /driver/arm
 /driver/x86
+/driver/rpibtaux/@
+/driver/rpibtaux/arm
+/driver/rpibtaux/x86
 
 # The four programs built in tools/
 /tools/rpibtprobe

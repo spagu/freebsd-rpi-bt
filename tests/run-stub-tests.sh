@@ -92,6 +92,21 @@ buildNode() {
 buildNode
 runTest node
 
+# --- rpibtaux module against its own shim (auxk/) -------------------------
+# phandle_t is unsigned and FreeBSD compares it with -1, hence the -Wno.
+buildAux() {
+	d=aux
+	k="-D_KERNEL -I$stub/auxk -I$root/driver -Wno-sign-compare"
+	compile $d "$root/driver/rpibtaux/rpibtaux.c" $k
+	compile $d "$root/driver/auxmu.c" $k
+	compile $d "$stub/auxk/auxshim.c" $k
+	compile $d "$stub/aux_test.c" -I"$stub"
+	$CC $CFLAGS -o "$build/$d/test" "$build/$d"/*.o || exit 1
+}
+
+buildAux
+runTest aux
+
 # --- coverage -------------------------------------------------------------
 # covLine DIR SRC: print "<file> <pct>%" and fail under the threshold.
 covLine() {
@@ -114,5 +129,6 @@ if [ "$mode" = coverage ]; then
 	for f in ng_h4 ng_h4_data ng_h4_msg; do
 		covLine node "$root/driver/$f.c"
 	done
+	covLine aux "$root/driver/rpibtaux/rpibtaux.c"
 fi
 exit $status

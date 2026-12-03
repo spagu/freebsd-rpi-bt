@@ -15,19 +15,20 @@ INSTALL?=	install
 FWDIR=		${DESTDIR}${PREFIX}/share/rpibt/firmware
 TESTDIR=	${DESTDIR}${PREFIX}/share/rpibt
 TESTTOOLS=	radio-test.sh radio-test-lib.sh
-MAN4=		ng_h4.4
+MAN4=		ng_h4.4 rpibtaux.4
 MAN8=		rpibt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 
 help:
-	@echo "make module     build driver/ng_h4.ko (FreeBSD, kernel sources in /usr/src/sys)"
+	@echo "make module     build driver/ng_h4.ko and driver/rpibtaux/rpibtaux.ko"
+	@echo "                (FreeBSD, kernel sources in /usr/src/sys)"
 	@echo "make tools      build rpibtprobe, rpibtfw, rpibtpower, rpibtattach (FreeBSD)"
 	@echo "make firmware   fetch and verify the patch files into firmware/"
-	@echo "make install    module to MODDIR, programs to PREFIX/sbin, rc.d/rpibt to"
+	@echo "make install    modules to MODDIR, programs to PREFIX/sbin, rc.d/rpibt to"
 	@echo "                PREFIX/etc/rc.d, firmware to PREFIX/share/rpibt/firmware,"
 	@echo "                radio-test.sh (on-board test) to PREFIX/share/rpibt,"
 	@echo "                manual pages to MANDIR (root)"
 	@echo "make install-man    install man/*.4 and man/*.8 as .gz into MANDIR/man4, man8"
-	@echo "make uninstall  remove module, programs, rc script, radio-test.sh and manual pages (firmware stays)"
+	@echo "make uninstall  remove modules, programs, rc script, radio-test.sh and manual pages (firmware stays)"
 	@echo "make uninstall-man  remove the manual pages"
 	@echo "                DESTDIR, PREFIX (/usr/local), MODDIR (/boot/modules) and"
 	@echo "                MANDIR (PREFIX/share/man) move the targets"
@@ -40,6 +41,7 @@ help:
 
 module:
 	cd driver && ${MAKE}
+	cd driver/rpibtaux && ${MAKE}
 
 tools:
 	cd tools && ${MAKE}
@@ -50,6 +52,7 @@ firmware:
 install: module tools install-man
 	${INSTALL} -d ${DESTDIR}${MODDIR}
 	${INSTALL} -m 0555 driver/ng_h4.ko ${DESTDIR}${MODDIR}/ng_h4.ko
+	${INSTALL} -m 0555 driver/rpibtaux/rpibtaux.ko ${DESTDIR}${MODDIR}/rpibtaux.ko
 	@if [ -z "${DESTDIR}" ]; then kldxref ${MODDIR}; fi
 	cd tools && ${MAKE} DESTDIR=${DESTDIR} PREFIX=${PREFIX} install
 	${INSTALL} -d ${DESTDIR}${PREFIX}/etc/rc.d
@@ -61,7 +64,7 @@ install: module tools install-man
 	sh tools/fetch-firmware.sh -i -d ${FWDIR}
 
 uninstall: uninstall-man
-	rm -f ${DESTDIR}${MODDIR}/ng_h4.ko
+	rm -f ${DESTDIR}${MODDIR}/ng_h4.ko ${DESTDIR}${MODDIR}/rpibtaux.ko
 	@if [ -z "${DESTDIR}" ]; then kldxref ${MODDIR}; fi
 	rm -f ${DESTDIR}${PREFIX}/etc/rc.d/rpibt
 	cd ${DESTDIR}${PREFIX}/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach
@@ -96,7 +99,7 @@ unload:
 	kldunload ng_h4
 
 status:
-	-kldstat -v | grep -E 'ng_(h4|tty|hci)'
+	-kldstat -v | grep -E 'ng_(h4|tty|hci)|rpibtaux'
 	-ngctl list
 
 test:
@@ -107,6 +110,7 @@ coverage:
 
 clean:
 	-cd driver && ${MAKE} clean
+	-cd driver/rpibtaux && ${MAKE} clean
 	-cd tools && ${MAKE} clean
 
 .PHONY: help module tools firmware install install-man uninstall uninstall-man load unload status test coverage clean
