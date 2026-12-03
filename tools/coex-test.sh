@@ -6,11 +6,12 @@
 # On-board coexistence test, Wi-Fi alone against Wi-Fi with Bluetooth
 # traffic, run as root (docs/coexistence.md):
 #   coex-test.sh -p wifiPeer -b btPeer [-i wlan] [-P port] [-M mbytes]
-#                [-c pings] [-m "modes" -W] [-A]
+#                [-c pings] [-r runs] [-m "modes" -W] [-A]
 # wifiPeer is the IP address of a host on the Wi-Fi that runs
 # `nc -l port > /dev/null`; btPeer the BD address of a Bluetooth device that
 # answers l2ping.  Per condition: ping latency, then TCP throughput
-# (dd | nc, the rate dd reports for mbytes MB).  "Alone" runs with the
+# (dd | nc, the rate dd reports for mbytes MB), run runs times (default 3);
+# the report is the median of the runs.  "Alone" runs with the
 # Bluetooth stack stopped, "bt" with it started and an l2ping running.
 # Without -m the conditions run at the btc_mode the Wi-Fi driver shows
 # now (read only).  -m "1 0" runs them at each listed btc_mode and needs
@@ -40,14 +41,15 @@ iface=wlan0
 port=5001
 mbytes=100
 pings=20
+runs=3
 modes=
 allowWrite=0
 btcSysctl=${RPIBT_BTC_SYSCTL:-hw.cywfm.btc_mode}
 ncFlags=${RPIBT_NC_FLAGS--N}
 pingFlags=${RPIBT_L2PING_FLAGS:-}
-usage="coex-test.sh -p wifiPeer -b btPeer [-i wlan] [-P port] [-M mbytes] [-c pings] [-m \"modes\" -W] [-A]"
+usage="coex-test.sh -p wifiPeer -b btPeer [-i wlan] [-P port] [-M mbytes] [-c pings] [-r runs] [-m \"modes\" -W] [-A]"
 
-while getopts p:b:i:P:M:c:m:WA opt; do
+while getopts p:b:i:P:M:c:r:m:WA opt; do
 	case $opt in
 	p) wifiPeer=$OPTARG ;;
 	b) btPeer=$OPTARG ;;
@@ -55,6 +57,7 @@ while getopts p:b:i:P:M:c:m:WA opt; do
 	P) port=$OPTARG ;;
 	M) mbytes=$OPTARG ;;
 	c) pings=$OPTARG ;;
+	r) runs=$OPTARG ;;
 	m) modes=$OPTARG ;;
 	W) allowWrite=1 ;;
 	A) btUnmask=1 ;;
@@ -67,6 +70,7 @@ shift $((OPTIND - 1))
 btNumber "$port" || btUsage "$usage"
 btNumber "$mbytes" || btUsage "$usage"
 btNumber "$pings" || btUsage "$usage"
+btNumber "$runs" || btUsage "$usage"
 for m in $modes; do
 	case $m in '' | *[!0-9]*) btUsage "$usage" ;; esac
 done
@@ -89,26 +93,39 @@ if [ -n "$modes" ]; then
 fi
 btKey btcModeStart "$startMode"
 
-# measure tag: ping latency and TCP throughput into keys prefix tag; two checks.
-measure() {
-	tag=$1
+# measureOnce: one ping run and one TCP transfer; sets got, loss, avg, mbit.
+measureOnce() {
 	out=$btWork/ping.out
 	ping -c "$pings" -i 0.2 "$wifiPeer" > "$out" 2>&1
 	got=$(sed -n 's/.* \([0-9]*\) packets received.*/\1/p' "$out" | head -n 1)
 	loss=$(sed -n 's/.* \([0-9.]*\)% packet loss.*/\1/p' "$out" | head -n 1)
 	avg=$(sed -n 's/^round-trip.* = [0-9.]*\/\([0-9.]*\)\/.*/\1/p' "$out" | head -n 1)
-	btKey "${tag}RttAvgMs" "${avg:--}"
-	btKey "${tag}LossPct" "${loss:--}"
-	if [ "${got:-0}" -gt 0 ]; then good=1; else good=0; fi
-	btCheck "${tag}Ping" "$good" 1 "no ping reply from the peer"
-
 	dd if=/dev/zero bs=1m count="$mbytes" 2> "$btWork/dd.out" | nc $ncFlags "$wifiPeer" "$port" > /dev/null 2>&1
 	bps=$(sed -n 's/.* (\([0-9]*\) bytes\/sec).*/\1/p' "$btWork/dd.out" | head -n 1)
 	mbit=$(awk -v b="${bps:-0}" 'BEGIN { if (b > 0) printf "%.1f", b * 8 / 1000000; else print "-" }')
-	btKey "${tag}Mbit" "$mbit"
-	if [ "$mbit" != - ]; then good=1; else good=0; fi
-	btCheck "${tag}Tcp" "$good" 1 "dd reported no rate; is nc -l $port running on the peer?"
-	lastMbit=$mbit
+}
+
+# measure tag: runs times measureOnce; the median round trip, loss and
+# throughput become keys prefix tag, two checks count the runs that worked.
+measure() {
+	tag=$1
+	rtts= losses= mbits= pingOk=0 tcpOk=0 r=1
+	while [ "$r" -le "$runs" ]; do
+		measureOnce
+		rtts="$rtts ${avg:--}" losses="$losses ${loss:--}" mbits="$mbits $mbit"
+		[ "${got:-0}" -le 0 ] || pingOk=$((pingOk + 1))
+		[ "$mbit" = - ] || tcpOk=$((tcpOk + 1))
+		r=$((r + 1))
+	done
+	# shellcheck disable=SC2086
+	btKey "${tag}RttAvgMs" "$(btMedian $rtts)"
+	# shellcheck disable=SC2086
+	btKey "${tag}LossPct" "$(btMedian $losses)"
+	# shellcheck disable=SC2086
+	lastMbit=$(btMedian $mbits)
+	btKey "${tag}Mbit" "$lastMbit"
+	btCheck "${tag}Ping" "$pingOk" "$runs" "no ping reply from the peer"
+	btCheck "${tag}Tcp" "$tcpOk" "$runs" "dd reported no rate; is nc -l $port running on the peer?"
 }
 
 # condition mode: Wi-Fi alone (stack down), then with Bluetooth traffic.

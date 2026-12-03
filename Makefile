@@ -14,7 +14,8 @@ INSTALL?=	install
 
 FWDIR=		${DESTDIR}${PREFIX}/share/rpibt/firmware
 TESTDIR=	${DESTDIR}${PREFIX}/share/rpibt
-TESTTOOLS=	radio-test.sh radio-test-lib.sh
+TESTTOOLS=	bt-test-lib.sh radio-test-lib.sh radio-test.sh fw-test.sh stack-test.sh \
+		link-test.sh le-test.sh coex-test.sh
 MAN4=		ng_h4.4 rpi5bt.4 rpibtaux.4
 MAN8=		rpibt.8 rpibtatt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 
@@ -27,10 +28,11 @@ help:
 	@echo "make firmware   fetch and verify the patch files into firmware/"
 	@echo "make install    modules to MODDIR, programs to PREFIX/sbin, rc.d/rpibt to"
 	@echo "                PREFIX/etc/rc.d, firmware to PREFIX/share/rpibt/firmware,"
-	@echo "                radio-test.sh (on-board test) to PREFIX/share/rpibt,"
+	@echo "                radio-test.sh, fw-test.sh, stack-test.sh, link-test.sh, le-test.sh,"
+	@echo "                coex-test.sh (on-board tests) and their libraries to PREFIX/share/rpibt,"
 	@echo "                manual pages to MANDIR (root)"
 	@echo "make install-man    install man/*.4 and man/*.8 as .gz into MANDIR/man4, man8"
-	@echo "make uninstall  remove modules, programs, rc script, radio-test.sh and manual pages (firmware stays)"
+	@echo "make uninstall  remove modules, programs, rc script, on-board test scripts and manual pages (firmware stays)"
 	@echo "make uninstall-man  remove the manual pages"
 	@echo "                DESTDIR, PREFIX (/usr/local), MODDIR (/boot/modules) and"
 	@echo "                MANDIR (PREFIX/share/man) move the targets"

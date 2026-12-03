@@ -38,10 +38,15 @@
 #include "bthci.h"
 #include "btuart.h"
 
-/* Waits, from docs/chip.md sections 3 and 4 (Linux btbcm.c, BlueZ hciattach_bcm43xx.c). */
-#define WAIT_AFTER_RESET_MS	100	/* step 3 and 11: after each HCI_Reset (Linux) */
-#define WAIT_AFTER_MINIDRIVER_MS 50	/* step 8: after Download Minidriver (Linux, BlueZ) */
-#define WAIT_AFTER_LAUNCH_MS	250	/* step 10: after Launch RAM (Linux; BlueZ 200) */
+/*
+ * Waits after the commands that need one: this project's choices, as in
+ * docs/chip.md section 3 (steps 3, 8, 10, 11).  The chip's minimums are not
+ * stated in any source read [U]; docs/chip.md names the figures other
+ * implementations use.
+ */
+#define WAIT_AFTER_RESET_MS	100	/* step 3 and 11: after each HCI_Reset */
+#define WAIT_AFTER_MINIDRIVER_MS 50	/* step 8: after Download Minidriver */
+#define WAIT_AFTER_LAUNCH_MS	250	/* step 10: after Launch RAM */
 
 /* Command timeouts: this project's choice, well above the chip's answer time. */
 #define TIMEOUT_CMD_MS		1000

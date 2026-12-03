@@ -11,6 +11,7 @@
 #   failonce.<c>.<a>  exit 1 once
 #   out.<c>.<verb>.<n>, out.<c>.<verb>, out.<c>   what it prints instead of the default
 #   rc.<c>.<verb>     exit status after such output
+#   rate.dd.<k>       bytes/sec the k-th dd call reports (default 52428800)
 #   hang.<c>          the next call writes its pid to hang.pid and sleeps (once)
 # Other files: up (the stack runs), hcsecd.running (pgrep finds one),
 # sysctl.<name> (value), sysctl.ro (writes fail), noassoc (ifconfig says not
@@ -174,7 +175,13 @@ echo 'round-trip min/avg/max/stddev = 1.0/2.5/9.0/0.5 ms'
 BODY
 
 mkStub dd << 'BODY'
-echo '104857600 bytes transferred in 2.000000 secs (52428800 bytes/sec)' >&2
+# rate.dd.<k>: bytes/sec of the k-th dd call (the verb has a slash, so the call count is kept here)
+k=$(cat "$W/ddcount" 2> /dev/null || echo 0)
+k=$((k + 1))
+echo $k > "$W/ddcount"
+r=52428800
+[ ! -e "$W/rate.dd.$k" ] || r=$(cat "$W/rate.dd.$k")
+echo "104857600 bytes transferred in 2.000000 secs ($r bytes/sec)" >&2
 BODY
 
 mkStub nc << 'BODY'
@@ -191,7 +198,7 @@ reset() {
 	    RPIBT_FIRMWARE_DIR RPIBT_FIRMWARE_FILE RPIBT_BDADDR RPIBT_ALLOW_CONSOLE RPIBT_SERVICE \
 	    RPIBT_NODE RPIBT_L2PING_FLAGS RPIBT_PIN RPIBT_BTC_SYSCTL RPIBT_NC_FLAGS
 	rm -f "$W"/fail.* "$W"/failonce.* "$W"/out.* "$W"/rc.* "$W"/n.* "$W"/up \
-	    "$W"/hcsecd.* "$W"/sysctl.* "$W"/noassoc "$W"/hang.*
+	    "$W"/hcsecd.* "$W"/sysctl.* "$W"/noassoc "$W"/hang.* "$W"/rate.* "$W"/ddcount
 	: > "$L"
 }
 

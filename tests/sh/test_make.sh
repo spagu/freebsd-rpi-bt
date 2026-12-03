@@ -79,6 +79,7 @@ expectLines() {
 }
 
 SBIN="rpibtprobe rpibtfw rpibtpower rpibtattach rpibtatt"
+TESTTOOLS="bt-test-lib.sh radio-test-lib.sh radio-test.sh fw-test.sh stack-test.sh link-test.sh le-test.sh coex-test.sh"
 MAN8="rpibt.8 rpibtatt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8"
 
 dry tools install DESTDIR=/stage
@@ -103,14 +104,16 @@ expectLines "top install" \
     "install -d /stage/usr/local/etc/rc.d" \
     "install -m 0555 rc.d/rpibt /stage/usr/local/etc/rc.d/rpibt" \
     "install -d /stage/usr/local/share/rpibt" \
-    "install -m 0555 tools/radio-test.sh /stage/usr/local/share/rpibt/radio-test.sh" \
-    "install -m 0555 tools/radio-test-lib.sh /stage/usr/local/share/rpibt/radio-test-lib.sh" \
     "sh tools/fetch-firmware.sh -i -d /stage/usr/local/share/rpibt/firmware" \
     "install -d /stage/usr/local/share/man/man4 /stage/usr/local/share/man/man8" \
     "gzip -cn9 man/ng_h4.4 > /stage/usr/local/share/man/man4/ng_h4.4.gz" \
     "chmod 0444 /stage/usr/local/share/man/man4/ng_h4.4.gz" \
     "gzip -cn9 man/rpibtaux.4 > /stage/usr/local/share/man/man4/rpibtaux.4.gz" \
     "chmod 0444 /stage/usr/local/share/man/man4/rpibtaux.4.gz"
+for t in $TESTTOOLS; do
+	expectLines "top install on-board scripts" \
+	    "install -m 0555 tools/$t /stage/usr/local/share/rpibt/$t"
+done
 for p in $MAN8; do
 	expectLines "top install man" \
 	    "gzip -cn9 man/$p > /stage/usr/local/share/man/man8/$p.gz" \
@@ -157,9 +160,10 @@ expectLines "top uninstall" \
     "rm -f /stage/boot/modules/ng_h4.ko /stage/boot/modules/rpibtaux.ko" \
     "rm -f /stage/usr/local/etc/rc.d/rpibt" \
     "cd /stage/usr/local/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach rpibtatt" \
-    "rm -f /stage/usr/local/share/rpibt/radio-test.sh" \
-    "rm -f /stage/usr/local/share/rpibt/radio-test-lib.sh" \
     "echo \"firmware left in /stage/usr/local/share/rpibt/firmware\""
+for t in $TESTTOOLS; do
+	expectLines "top uninstall on-board scripts" "rm -f /stage/usr/local/share/rpibt/$t"
+done
 expectLines "top uninstall man" \
     "rm -f /stage/usr/local/share/man/man4/ng_h4.4.gz" \
     "rm -f /stage/usr/local/share/man/man4/rpibtaux.4.gz"
@@ -190,6 +194,6 @@ expectIn "help lists install" "$WORK/out" "make install"
 expectIn "help lists install-man" "$WORK/out" "make install-man"
 expectIn "help lists uninstall-man" "$WORK/out" "make uninstall-man"
 expectIn "help names MANDIR" "$WORK/out" "MANDIR"
-expectIn "help names radio-test.sh" "$WORK/out" "radio-test.sh (on-board test) to PREFIX/share/rpibt,"
+expectIn "help names the on-board scripts" "$WORK/out" "coex-test.sh (on-board tests) and their libraries to PREFIX/share/rpibt"
 expectIn "help names rpibtaux.ko" "$WORK/out" "driver/rpibtaux/rpibtaux.ko"
 finish

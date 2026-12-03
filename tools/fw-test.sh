@@ -62,16 +62,6 @@ shift $((OPTIND - 1))
 btNumber "$cycles" || btUsage "$usage"
 btNumber "$speed" || btUsage "$usage"
 
-# onConsole: 0 if kern.console names the tty (cuau0 is ttyu0) as a console in use.
-onConsole() {
-	base=${tty##*/}
-	case $base in cua?*) base=tty${base#cua} ;; esac
-	consoles=$(sysctl -n kern.console 2> /dev/null) || return 1
-	consoles=${consoles%%/*}
-	case ",$consoles," in *",$base,"*) return 0 ;; esac
-	return 1
-}
-
 # power action: the power line through rpibtpower; no-op without a pin.
 power() {
 	[ -n "$powerPin" ] || return 0
@@ -85,7 +75,7 @@ fwArgs() {
 	[ -z "$bdaddr" ] || printf '%s\n' -a "$bdaddr"
 }
 
-onConsole && [ "${RPIBT_ALLOW_CONSOLE:-0}" != 1 ] && btRefuse "$tty is the system console; HCI bytes would mix with kernel messages"
+btOnConsole "$tty" && [ "${RPIBT_ALLOW_CONSOLE:-0}" != 1 ] && btRefuse "$tty is the system console; HCI bytes would mix with kernel messages"
 btStackIsUp && btRefuse "$btService is running; stop it first"
 btInit || btRefuse "no work directory"
 btOnExit power\ off
