@@ -6,7 +6,9 @@
 # The top-level Makefile and tools/Makefile under BSD make, dry run only
 # (-n): `install` and `uninstall` name every installed file in the right
 # place, with the default prefix and with DESTDIR/PREFIX/MODDIR moved.
-# Needs BSD make: BMAKE=path (with BMAKE_ARGS for its options), bmake on
+# With GNU make (GMAKE=path, gmake or make on PATH) it checks that the root
+# GNUmakefile delegates the host targets to tests/ and refuses the rest.
+# The BSD part needs BSD make: BMAKE=path (with BMAKE_ARGS for its options), bmake on
 # PATH, or make on FreeBSD; skipped otherwise.
 #   sh tests/sh/test_make.sh
 
@@ -20,11 +22,42 @@ if [ -z "${BMAKE:-}" ]; then
 		BMAKE=$(command -v make || true)
 	fi
 fi
+mktmp
+
+# GNU make: the root GNUmakefile (read by GNU make only) serves the host targets.
+GMAKE=${GMAKE:-}
+if [ -z "$GMAKE" ]; then
+	for _g in gmake make; do
+		if command -v "$_g" >/dev/null 2>&1 && "$_g" --version 2>/dev/null | grep -q 'GNU Make'; then
+			GMAKE=$_g
+			break
+		fi
+	done
+fi
+if [ -n "$GMAKE" ]; then
+	gdry() {
+		(cd "$REPO" && $GMAKE -n "$@") > "$WORK/out" 2>&1
+		rc=$?
+	}
+	for _t in test coverage; do
+		gdry $_t
+		expectStatus "gnu $_t" 0 "$rc"
+		expectIn "gnu $_t runs tests/" "$WORK/out" "-C tests $_t"
+	done
+	(cd "$REPO" && $GMAKE module) > "$WORK/out" 2>&1
+	rc=$?
+	if [ "$rc" -ne 0 ]; then check ok "gnu module refused"; else check fail "gnu module refused"; fi
+	expectIn "gnu module says BSD make" "$WORK/out" "BSD make"
+	gdry help
+	expectStatus "gnu help" 0 "$rc"
+	expectIn "gnu help lists test" "$WORK/out" "make test"
+else
+	echo "note: no GNU make, GNUmakefile not checked"
+fi
 if [ -z "$BMAKE" ]; then
 	echo "skipped: no bmake"
-	exit 0
+	finish
 fi
-mktmp
 
 # dry DIR args...: bmake -n in DIR; output in $WORK/out, status in rc.
 dry() {

@@ -10,6 +10,8 @@ make coverage   # the same, plus per-file line coverage of the host-built files
 sh tests/run-stub-tests.sh coverage   # per-file line coverage of the FreeBSD-only files
 ```
 
+From the repository root `make test` and `make coverage` work with GNU make (Linux) and with BSD make (FreeBSD). GNU make reads the root `GNUmakefile`, which runs `make -C tests` and refuses the other targets (module, tools, install, load) with a message; BSD make ignores it and reads `Makefile`, so FreeBSD behaviour is unchanged. `sh tests/sh/test_make.sh` checks both files: the GNU part runs when `gmake` or GNU `make` is found (or `GMAKE=path`), the BSD part when `bmake` is found (or `BMAKE=path`), and each is skipped with a message otherwise.
+
 `make test` builds with `-Wall -Wextra -Werror` and gcov instrumentation, needs `gcc`, `gcov` and `sh`; the Makefile dry-run test also needs BSD make (`bmake`) and is skipped with a message when there is none. Everything runs unprivileged and touches no device, board or network.
 
 | Group | Files | Result on the last run | What it covers |
