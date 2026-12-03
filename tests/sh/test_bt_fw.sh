@@ -73,13 +73,13 @@ expectIn "probe fails" "$OUT" "check probe: 0 of 1 FAILED"
 export RPIBT_BINDIR=$BIN
 
 reset
-RPIBT_POWER_PIN= RPIBT_FIRMWARE_DIR=/fw RPIBT_BDADDR=aa:bb:cc:dd:ee:ff RPIBT_TTY=/dev/cuau2 RPIBT_SPEED=460800 run fw-test.sh
+export RPIBT_POWER_PIN= RPIBT_FIRMWARE_DIR=/fw RPIBT_BDADDR=aa:bb:cc:dd:ee:ff RPIBT_TTY=/dev/cuau2 RPIBT_SPEED=460800; run fw-test.sh; unset RPIBT_POWER_PIN RPIBT_FIRMWARE_DIR RPIBT_BDADDR RPIBT_TTY RPIBT_SPEED
 expectEq "no power pin: no power calls; variables used" "$(lines "sysctl -n kern.console" \
     "service rpibt onestatus" "rpibtprobe -q -d /dev/cuau2 -s 460800" \
     "rpibtfw -q -d /dev/cuau2 -s 460800 -S auto -D /fw -a aa:bb:cc:dd:ee:ff")" "$(calls)"
 
 reset
-RPIBT_FIRMWARE_FILE=/f.hcd RPIBT_POWER_PIN=0 RPIBT_POWER_FLAGS="-H -I" RPIBT_GPIO_DEVICE=/dev/gpioc1 run fw-test.sh
+export RPIBT_FIRMWARE_FILE=/f.hcd RPIBT_POWER_PIN=0 RPIBT_POWER_FLAGS="-H -I" RPIBT_GPIO_DEVICE=/dev/gpioc1; run fw-test.sh; unset RPIBT_FIRMWARE_FILE RPIBT_POWER_PIN RPIBT_POWER_FLAGS RPIBT_GPIO_DEVICE
 expectIn "file variable, Pi 4 power flags" "$L" "rpibtpower -f /dev/gpioc1 -p 0 -H -I cycle"
 expectIn "firmware file instead of directory" "$L" "-S auto -f /f.hcd"
 
@@ -116,7 +116,7 @@ expectIn "says so" "$OUT" "is the system console"
 expectNotIn "nothing touched" "$L" "rpibtpower"
 reset
 echo ttyu0,ttyv0 > "$W/sysctl.kern.console"
-RPIBT_ALLOW_CONSOLE=1 run fw-test.sh
+export RPIBT_ALLOW_CONSOLE=1; run fw-test.sh; unset RPIBT_ALLOW_CONSOLE
 expectStatus "RPIBT_ALLOW_CONSOLE overrides" 0 "$rc"
 reset
 echo ttyv0/ttyu0 > "$W/sysctl.kern.console"

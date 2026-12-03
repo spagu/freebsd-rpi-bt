@@ -57,8 +57,8 @@ static const struct {
 
 static const char *const rpi5btGuardTexts[RPI5BT_GUARD_NUM] = {
 	[RPI5BT_GUARD_OK] = "all guards hold",
-	[RPI5BT_GUARD_PRODUCT] = "SMBIOS product is not a Raspberry Pi 5 "
-	    "Model B",
+	[RPI5BT_GUARD_PRODUCT] =
+	    "SMBIOS product is not a Raspberry Pi 5 Model B",
 	[RPI5BT_GUARD_FIRMWARE] = "boot firmware not on the list",
 	[RPI5BT_GUARD_REVISION] = "SMBIOS SKU is not a Pi 5 revision code",
 	[RPI5BT_GUARD_ACPI] = "not booted with ACPI",

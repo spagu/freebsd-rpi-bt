@@ -42,7 +42,7 @@ expectIn "-A shows the address" "$OUT" "address=b8:27:eb:12:34:56"
 expectEq "stack running again (it was up)" yes "$([ -e "$W/up" ] && echo yes)"
 
 reset
-RPIBT_SERVICE=other run stack-test.sh -N ubt3 -n 1 -r 1
+export RPIBT_SERVICE=other; run stack-test.sh -N ubt3 -n 1 -r 1; unset RPIBT_SERVICE
 expectStatus "other node and service" 0 "$rc"
 expectIn "service name from the variable" "$L" "service other onestart"
 expectIn "node of -N" "$L" "hccontrol -n ubt3hci read_bd_addr"

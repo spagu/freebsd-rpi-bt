@@ -48,7 +48,7 @@ expectEq "scratch directory removed" 0 "$(ls "$W/tmp" | wc -l | tr -d ' ')"
 
 reset
 : > "$W/up"
-RPIBT_PIN=1234 RPIBT_L2PING_FLAGS="-f" RPIBT_NODE=ubt3 run link-test.sh -a $PEER -c 3 -n 1 -N ubt5 -A
+export RPIBT_PIN=1234 RPIBT_L2PING_FLAGS="-f" RPIBT_NODE=ubt3; run link-test.sh -a $PEER -c 3 -n 1 -N ubt5 -A; unset RPIBT_PIN RPIBT_L2PING_FLAGS RPIBT_NODE
 expectStatus "options and variables" 0 "$rc"
 expectIn "pin from the variable" "$W/hcsecd.conf.seen" 'pin	"1234";'
 expectIn "extra l2ping flags" "$L" "l2ping -a $PEER -c 3 -f"

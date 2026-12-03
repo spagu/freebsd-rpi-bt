@@ -47,7 +47,7 @@ expectEq "stack down for the alone part, stopped again at exit" "yes" "$([ ! -e 
 
 setup
 : > "$W/up"
-RPIBT_NC_FLAGS= RPIBT_BTC_SYSCTL=hw.cywfm.btc_mode RPIBT_L2PING_FLAGS=-f run coex-test.sh -p $WIFI -b $BT -i wlan1 -P 7000 -M 20 -c 5 -r 1 -A
+export RPIBT_NC_FLAGS= RPIBT_BTC_SYSCTL=hw.cywfm.btc_mode RPIBT_L2PING_FLAGS=-f; run coex-test.sh -p $WIFI -b $BT -i wlan1 -P 7000 -M 20 -c 5 -r 1 -A; unset RPIBT_NC_FLAGS RPIBT_BTC_SYSCTL RPIBT_L2PING_FLAGS
 expectStatus "options and variables" 0 "$rc"
 expectIn "interface" "$L" "ifconfig wlan1"
 expectIn "no nc flags" "$L" "nc $WIFI 7000"
