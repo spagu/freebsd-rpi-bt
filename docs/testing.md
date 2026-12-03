@@ -73,6 +73,22 @@ Reading: the radio leaves reset and waits, but the PL011 does not transmit under
 
 Left on the board for the next run: `/boot/msdos/config.txt.rpibt-bak` (stock file), `/boot/msdos/config.txt.rpibt-pl011` (the configuration above), `/boot/msdos/overlays/rpibt-uart-clock.dtbo` (unused while no `dtoverlay=` line names it).
 
+## 2b. Board run of 2026-12-03, radio on the mini UART: the kernel stops
+
+Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7 GENERIC, with the owner's consent to change `config.txt`. Route A of [hardware.md](hardware.md) section 5, through the project's own overlay because `miniuart-bt.dtbo` is not on the board's boot partition: [dts/rpibt-miniuart.dtso](../dts/rpibt-miniuart.dtso) (PL011 on GPIO 14/15 and `serial0`, the radio's node under it disabled, mini UART on GPIO 32/33 alt5, pins 30/31 left alone), compiled on the board with its `dtc` (BSD dtc 0.5.0, `-@`). In `config.txt` `dtoverlay=disable-bt` was replaced by `dtoverlay=rpibt-miniuart` and `core_freq=250` (FreeBSD's `uart_mu` divides a fixed 250 MHz, `dev/uart/uart_dev_mu.c:158-197`).
+
+| Check | Result |
+| --- | --- |
+| Overlay applied | yes: `uart0` is the PL011 and the console (`uart0: console (115200,n,8,1)`), `uart1: <BCM2835 Mini-UART>` attaches at `0x7e215040`, irq 14 **[R: console log]** |
+| Boot | **stops, 3 of 3 power-ons**: the last line is `armv8crypto0: CPU lacks AES instructions`; the stock boot continues there with `Timecounters tick every 1.000 msec`, `usbus0` and `mmcsd0`. No panic message, no network, the console takes no input |
+| Way back | an rc.d script armed by a marker file never ran (the boot does not reach rc); `config.txt` was restored on the SD card from another computer, then the stock boot came back with Wi-Fi in 50 s |
+
+Reading: the stop comes where the kernel starts taking interrupts, right after both changes. Which of the two causes it is not known **[U]**. Candidates: an interrupt storm on the shared AUX interrupt (irq 14), since `uart_mu` never sets the mini UART's enable bit in `AUX_ENABLES` (`0x7e215004`) and relies on the firmware for it; or `core_freq=250` (route B ran with the same core clock fixed by `enable_uart=1` and booted, which speaks against it).
+
+The FreeBSD loader's prompt is on the PL011 (the stock boot prints `Booting [/boot/kernel/kernel]` and `Using DTB provided by EFI` there), so the next try can be stopped at the loader with a listener started before power-on: `set hint.uart.1.disabled=1` tells the two candidates apart, and a boot that stops again can be undone without taking the card out.
+
+Left on the board: `/boot/msdos/overlays/rpibt-miniuart.dtbo` (unused while no `dtoverlay=` line names it) and `/boot/msdos/config.txt.rpibt-mini` (the configuration above). `config.txt` is the stock file.
+
 ## 3. Not run yet
 
 Nothing has run against the real radio. Each row is one board session still needed.
@@ -91,7 +107,7 @@ Nothing has run against the real radio. Each row is one board session still need
 | Low Energy | as above and a second Bluetooth device with Low Energy |
 | Start at boot with `rpibt_enable="YES"` (only `onestart` has run) | the board, a reboot |
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3, no method is fixed yet |
-| Pi 4: build, `config.txt`, the power line on the firmware expander (`/dev/gpioc1` pin 0, `-H -I`), the UART name, the pins 30 and 31 mux | the owner at the board; the board was not reachable |
+| Pi 4: build, `config.txt`, the power line on the firmware expander (`/dev/gpioc1` pin 0, `-H -I`), the UART name, the pins 30 and 31 mux | the owner at the board; the module and the four programs build there (`-Werror`, same `ng_h4.ko` as on the Zero 2 W); the radio's UART route is the open question of section 2b |
 | Pi 5 | nothing to run: FreeBSD 15.1 has no driver for the UART the radio sits on |
 
 ## 4. On-board test script

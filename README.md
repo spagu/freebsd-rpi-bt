@@ -79,7 +79,7 @@ A monorepo.
 | `tests/` | host tests, stub tests, shell tests |
 | `man/` | `ng_h4(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
 | `docs/` | background, findings, chip, hardware, uart-speed, plan, testing, coexistence |
-| `dts/` | `rpibt-uart-clock.dtso`, overlay giving the PL011 a baud clock |
+| `dts/` | `rpibt-uart-clock.dtso`, overlay giving the PL011 a baud clock; `rpibt-miniuart.dtso`, radio on the mini UART (stops the boot, [docs/testing.md](docs/testing.md) section 2b) |
 
 ## Documentation
 

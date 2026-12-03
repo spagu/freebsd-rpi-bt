@@ -22,6 +22,8 @@ All notable changes to this project will be documented in this file.
 - **Not run:** anything against the real radio: the `config.txt` change that frees its UART, the power line, the first HCI exchange, the patch load on the chip, inquiry, `l2ping`, pairing, Low Energy, coexistence measurements, any run on a Pi 4. The Pi 5 cannot be reached at all: FreeBSD 15.1 has no driver for its radio's UART.
 
 - **First run against the real radio (Zero 2 W): no answer.** With `disable-bt` removed the radio leaves reset and signals ready, the clock overlay sets `rclk`, but the PL011 transmits nothing under FreeBSD when it is not the firmware's console UART. Cause open; [docs/testing.md](docs/testing.md), section 2a.
+- `dts/rpibt-miniuart.dtso`: overlay putting the radio on the mini UART and keeping the PL011 as the console. **On the Zero 2 W, with `core_freq=250`, the kernel stops after `armv8crypto0`, 3 of 3 boots**; the overlay itself applies (`uart0` console, `uart1` mini UART attached). Cause open; [docs/testing.md](docs/testing.md), section 2b. Pi 4 not tried.
+- Built from `28403f1` with `-Werror` on the Pi 4 for the first time (module and four programs, same `ng_h4.ko` SHA-256 as on the Zero 2 W); the Pi 5 was not reachable.
 
 ### Changed
 - [docs/plan.md](docs/plan.md): decisions recorded (route, names, node name `ubt8`, 115200 without `CRTSCTS`, tty kept open, patch files in the repository), each working assumption marked held, not held or open, parts brought in line with the code.
