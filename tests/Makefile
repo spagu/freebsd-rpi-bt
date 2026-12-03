@@ -1,6 +1,7 @@
 # Host tests of the kernel-independent code: driver/h4frame.c and lib/*.c.
-# Plain make syntax: works with GNU make and BSD make; needs a C compiler
-# and gcov.
+# Plain make syntax, parsed by GNU make and BSD make; the link flags (-lgcov,
+# -Wl,--wrap) need GCC and GNU ld, so the tests run on a Linux host (measured:
+# FreeBSD clang stops at -lgcov).
 #
 #   test_h4frame, test_h4frame_rules   driver/h4frame.c
 #   test_bthci, test_btaddr, test_hcd, test_btplan   the pure lib files
