@@ -1,0 +1,161 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Copyright (c) 2026 The freebsd-rpi-bt authors
+#
+# tools/link-test.sh with stub commands (bt-stubs.sh): pairing with a
+# scratch hcsecd configuration, l2ping, sdpcontrol, counters, stop/start
+# under traffic, cleanup, failures, refusals, usage.
+#   sh tests/sh/test_bt_link.sh
+
+NAME=link-test
+. "$(dirname "$0")/lib.sh"
+mktmp
+W=$WORK
+L=$W/log
+. "$(dirname "$0")/bt-stubs.sh"
+
+PEER=b8:27:eb:aa:bb:cc
+count() { grep -c -- "$1" "$L"; }
+
+reset
+run link-test.sh -a $PEER
+expectStatus "defaults: 1000 packets, 10 cycles" 0 "$rc"
+expectIn "start" "$OUT" "check start: 1 of 1 ok"
+expectIn "counters before" "$OUT" "check countersBefore: 1 of 1 ok"
+expectIn "pairing" "$OUT" "check pairing: 1 of 1 ok"
+expectIn "l2ping" "$OUT" "check l2ping: 1000 of 1000 ok"
+expectIn "sdp" "$OUT" "check sdp: 1 of 1 ok"
+expectIn "counters after" "$OUT" "check countersAfter: 1 of 1 ok"
+expectIn "dropsIn" "$OUT" "check dropsIn: 1 of 1 ok"
+expectIn "dropsOut" "$OUT" "check dropsOut: 1 of 1 ok"
+expectIn "cycles" "$OUT" "check cycleUnderTraffic: 10 of 10 ok"
+expectIn "closing line" "$OUT" "link-test: 9 of 9 checks ok"
+expectIn "keys" "$OUT" "beforeDropsIn=0 beforeDropsOut=0"
+expectIn "rtt key" "$OUT" "l2pingRttMs=3.5"
+expectIn "records key" "$OUT" "sdpRecords=2"
+expectIn "cycle drop sums" "$OUT" "cycleDropsInSum=0 cycleDropsOutSum=0"
+expectNotIn "peer masked" "$OUT" "aa:bb:cc"
+expectIn "hcsecd on a scratch file" "$L" "hcsecd -d -f $W/tmp/bt-test."
+expectEq "no hcsecd outside the scratch directory" 0 "$(grep '^hcsecd' "$L" | grep -c '/etc')"
+expectIn "entry names the peer" "$W/hcsecd.conf.seen" "bdaddr	$PEER;"
+expectIn "default pin" "$W/hcsecd.conf.seen" 'pin	"0000";'
+expectIn "authentication enabled" "$L" "hccontrol -n ubt8hci write_authentication_enable 1"
+expectIn "hcsecd stopped at exit" "$L" "hcsecd: TERM"
+expectEq "traffic per cycle, one pairing ping, one run" "12" "$(count '^l2ping ')"
+expectEq "stack stopped again (it was down)" "service rpibt onestop" "$(tail -n 1 "$L")"
+expectEq "scratch directory removed" 0 "$(ls "$W/tmp" | wc -l | tr -d ' ')"
+
+reset
+: > "$W/up"
+RPIBT_PIN=1234 RPIBT_L2PING_FLAGS="-f" RPIBT_NODE=ubt3 run link-test.sh -a $PEER -c 3 -n 1 -N ubt5 -A
+expectStatus "options and variables" 0 "$rc"
+expectIn "pin from the variable" "$W/hcsecd.conf.seen" 'pin	"1234";'
+expectIn "extra l2ping flags" "$L" "l2ping -a $PEER -c 3 -f"
+expectIn "node of -N" "$L" "hccontrol -n ubt5hci read_bd_addr"
+expectIn "-A shows the peer" "$OUT" "check l2ping: 3 of 3 ok"
+expectEq "stack running again (it was up)" yes "$([ -e "$W/up" ] && echo yes)"
+
+reset
+: > "$W/fail.service.onestart"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "start fails" 1 "$rc"
+expectIn "start check fails" "$OUT" "check start: 0 of 1 FAILED"
+
+reset
+printf 'no answer\n' > "$W/out.l2ping.-a.1"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "no reply to the pairing ping" 1 "$rc"
+expectIn "pairing fails" "$OUT" "check pairing: 0 of 1 FAILED"
+
+reset
+: > "$W/fail.hcsecd"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "hcsecd stops at once" 1 "$rc"
+expectIn "pairing fails" "$OUT" "check pairing: 0 of 1 FAILED"
+
+reset
+printf '44 bytes from x seq_no=0 time=3.0 ms result=0\n44 bytes from x seq_no=1 time=0 ms result=0x4\n' > "$W/out.l2ping.-a.2"
+run link-test.sh -a $PEER -c 5 -n 1
+expectStatus "lost packets" 1 "$rc"
+expectIn "l2ping check fails" "$OUT" "check l2ping: 1 of 5 FAILED"
+
+reset
+: > "$W/fail.sdpcontrol"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "sdpcontrol fails" 1 "$rc"
+expectIn "sdp check fails" "$OUT" "check sdp: 0 of 1 FAILED"
+expectIn "no records" "$OUT" "sdpRecords=0"
+reset
+printf 'nothing\n' > "$W/out.sdpcontrol"
+run link-test.sh -a $PEER -c 2 -n 1
+expectIn "no record in the answer" "$OUT" "check sdp: 0 of 1 FAILED"
+
+reset
+printf 'Args:\t{ dropsIn=2 dropsOut=5 }\n' > "$W/out.ngctl.msg"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "drops" 1 "$rc"
+expectIn "dropsIn fails" "$OUT" "check dropsIn: 0 of 1 FAILED"
+expectIn "detail names the count" "$OUT" "detail: dropsOut after the l2ping run: 5"
+expectIn "cycle sums" "$OUT" "cycleDropsInSum=2 cycleDropsOutSum=5"
+
+reset
+: > "$W/fail.ngctl.msg"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "get_stat fails" 1 "$rc"
+expectIn "counters before fail" "$OUT" "check countersBefore: 0 of 1 FAILED"
+expectIn "drops fail without counters" "$OUT" "check dropsIn: 0 of 1 FAILED"
+expectIn "no sums" "$OUT" "cycleDropsInSum=0"
+
+reset
+: > "$W/fail.hccontrol.read_bd_addr"
+run link-test.sh -a $PEER -c 2 -n 2
+expectStatus "read fails after a restart" 1 "$rc"
+expectIn "cycles fail" "$OUT" "check cycleUnderTraffic: 0 of 2 FAILED"
+
+reset
+printf 'BD_ADDR: \n' > "$W/out.hccontrol.read_bd_addr"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "answer without an address" 1 "$rc"
+
+# Refusals and usage.
+reset
+: > "$W/hcsecd.running"
+run link-test.sh -a $PEER
+expectStatus "hcsecd already running" 2 "$rc"
+expectIn "says so" "$OUT" "hcsecd is already running"
+expectNotIn "nothing started" "$L" "onestart"
+
+reset
+run link-test.sh
+expectStatus "no peer" 2 "$rc"
+expectIn "usage text" "$OUT" "usage: link-test.sh -a peer"
+for bad in "-a nonsense" "-a $PEER -c 0" "-a $PEER -n x" "-a $PEER extra" "-x"; do
+	reset
+	run link-test.sh $bad
+	expectStatus "bad argument: $bad" 2 "$rc"
+done
+
+reset
+TESTTMP=$W/nonexistent
+run link-test.sh -a $PEER
+expectStatus "no work directory" 2 "$rc"
+
+mkdir -p "$W/lone"
+cp "$REPO/tools/link-test.sh" "$W/lone/"
+run "$W/lone/link-test.sh" -a $PEER 
+expectStatus "no library" 2 "$rc"
+
+# A signal during the pairing ping: hcsecd stopped, stack back as found, 130.
+reset
+: > "$W/hang.l2ping"
+runBg link-test.sh -a $PEER
+waitFor "$W/hang.pid"
+kill -TERM "$(cat "$W/script.pid")"
+kill "$(cat "$W/hang.pid")"
+wait "$SPID"
+expectStatus "TERM during the pairing ping" 130 "$?"
+expectIn "hcsecd stopped" "$L" "hcsecd: TERM"
+expectEq "stack stopped again" "service rpibt onestop" "$(tail -n 1 "$L")"
+
+finish

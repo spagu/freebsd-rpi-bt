@@ -18,6 +18,8 @@
 #   test_btboard         lib/btboard.c (serial text, tty unit, baud clock)
 #   test_tools           tools/rpibtfw.c, tools/rpibtprobe.c (-q, -S auto, speed refusal)
 #   test_pl011regs       driver/pl011regs.c (PL011 register snapshot decoder)
+#   sh/test_bt_*.sh      the on-board test scripts tools/*-test.sh on stub commands;
+#                        make coverage adds their line coverage (shcover.sh, needs bash)
 #
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
 # inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).
@@ -30,6 +32,7 @@ CC ?=		cc
 ROOT =		..
 DRIVER =	$(ROOT)/driver
 LIB =		$(ROOT)/lib
+TOOLDIR =	$(ROOT)/tools
 B =		build
 
 STD =		-std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror
@@ -60,6 +63,12 @@ ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
 
 HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
 
+# The on-board test scripts: shell tests and the scripts they run (shcover.sh).
+BTTESTS =	sh/test_bt_fw.sh sh/test_bt_stack.sh sh/test_bt_link.sh \
+		sh/test_bt_le.sh sh/test_bt_coex.sh
+BTSCRIPTS =	$(TOOLDIR)/bt-test-lib.sh $(TOOLDIR)/fw-test.sh $(TOOLDIR)/stack-test.sh \
+		$(TOOLDIR)/link-test.sh $(TOOLDIR)/le-test.sh $(TOOLDIR)/coex-test.sh
+
 all: $(ALL)
 
 test: $(ALL)
@@ -72,6 +81,7 @@ coverage: test
 	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan pl011regs
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
 	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
+	@sh shcover.sh $(B)/shcover 98 $(BTTESTS) -- $(BTSCRIPTS)
 
 clean:
 	rm -rf $(B)
