@@ -86,10 +86,18 @@ Pi Zero 2 W, power line on SoC pin 42:
 rpibtpower -f /dev/gpioc0 -p 42 cycle
 .Ed
 .Pp
-Pi 4, power line on pin 0 of the firmware expander (not run on a Pi 4):
+Pi 4, power line on pin 0 of the firmware expander:
 .Bd -literal -offset indent
 rpibtpower -f /dev/gpioc1 -p 0 -H -I on
 .Ed
+.Pp
+On the Pi 4 the radio is off only while that pin is an output driven low,
+as
+.Cm off
+leaves it.
+Turning the pin into an input with
+.Xr gpioctl 8
+lets the radio power up.
 .Sh SEE ALSO
 .Xr gpioctl 8 ,
 .Xr rpibt 8 ,

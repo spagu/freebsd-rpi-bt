@@ -172,7 +172,7 @@ rpibt_enable="YES"
 .Ed
 .Pp
 Pi 4: the power line is pin 0 of the firmware expander, which needs a
-preset and has an inverted read-back (not run on a Pi 4):
+preset and has an inverted read-back:
 .Bd -literal -offset indent
 rpibt_enable="YES"
 rpibt_gpio_device="/dev/gpioc1"
@@ -202,5 +202,10 @@ until
 is changed as described in
 .Pa docs/hardware.md .
 The script has run, and the whole chain with it, against a simulated radio.
-It has not run against the real radio, and not on a Pi 4.
+It has not run against the real radio.
+On a Pi 4 only the power line has run, by hand and through
+.Pa radio-test.sh ;
+the radio's UART there is the system console until
+.Pa config.txt
+is changed.
 The Pi 5's UART has no driver in FreeBSD 15.1.
