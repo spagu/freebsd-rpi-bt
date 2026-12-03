@@ -1,6 +1,6 @@
 # Pi 5: can a loadable module give FreeBSD a tty for the radio's UART and a way to drive BT_ON
 
-On the Raspberry Pi 5 the Bluetooth radio sits on `uarta`, a `brcm,bcm7271-uart` inside the BCM2712, and its power line `BT_ON` is GIO pin 29 of a `brcm,bcm7445-gpio` block. FreeBSD 15.1 GENERIC has no driver for either, and the project's Pi 5 boots through UEFI with ACPI tables that describe neither ([hardware.md](hardware.md), section 6). This document asks whether loadable modules can fill the gap on GENERIC, and sketches the smallest set. Read on 2026-12-03, from sources only. No board or LAN host was contacted, no register was read, no code was written.
+On the Raspberry Pi 5 the Bluetooth radio sits on `uarta`, a `brcm,bcm7271-uart` inside the BCM2712, and its power line `BT_ON` is GIO pin 29 of a GPIO block (compatible `brcm,brcmstb-gpio` in the board's own DTB). FreeBSD 15.1 GENERIC has no driver for either, and the project's Pi 5 boots through UEFI with ACPI tables that describe neither (section 6 reads them back from the board; [hardware.md](hardware.md), section 6). This document asks whether loadable modules can fill the gap on GENERIC, and sketches the smallest set. Sections 1 to 5 are from sources; section 6 is from read-only reads on the board. No module was loaded, no register was read, no code was written.
 
 ## Sources and marks
 
@@ -10,6 +10,7 @@ On the Raspberry Pi 5 the Bluetooth radio sits on `uarta`, a `brcm,bcm7271-uart`
 | **[L]** | Linux. `torvalds/linux` `master`: `drivers/tty/serial/8250/8250_bcm7271.c` and `8250_port.c` at `4dd10fbb` (author date 2026-10-29), `drivers/gpio/gpio-brcmstb.c` at `f34775c0` (2026-11-12). Raspberry Pi tree `raspberrypi/linux` `rpi-6.18.y` at `981620d5` (2026-12-02): `bcm2712.dtsi`, `bcm2712-ds.dtsi`, `bcm2712-rpi-5-b.dts`, `drivers/pinctrl/bcm/pinctrl-brcmstb*.{c,h}` (named `rpi:`). Read for facts, no code taken |
 | **[R]** | the Wi-Fi driver's repository (`rpi4-wifi`, file named): `driver/cywfm_gio.c`, `driver/cywfm_wlonrule.h`, `docs/pi5.md`, `docs/pi5-wlon-design.md`, `docs/boards.md` |
 | **[P]** | Raspberry Pi and UEFI firmware sources: `worproject/rpi5-uefi` README; Raspberry Pi `config.txt` documentation (`config_txt.html#gpio-control`); `uefi:` as in [hardware.md](hardware.md) |
+| **[B]** | read on the Pi 5 itself, read-only: the command and the table or node are named (`acpidump`, `devinfo`, `kenv`, `vmstat`, `sysctl`, files of the FAT partition) |
 | **[U]** | unverified; the read-only probe that settles it is given |
 
 Facts only. Nothing here recommends a vendor or product.
@@ -42,7 +43,7 @@ Facts used by every route:
 | (c) SSDT overlay from the loader | `loader.conf` `acpi_dsdt_load` loads `/boot/acpi_dsdt.aml` as module type `acpi_dsdt` (`stand/defaults/loader.conf:78-80`); `AcpiOsTableOverride` serves it for the **DSDT only**, the SSDT branch is `#ifdef notyet` and returns `AE_SUPPORT`, and a DSDT override sets `AcpiGbl_DisableSsdtTableInstall` (`dev/acpica/Osd/OsdTable.c:65-107`); `AcpiOsPhysicalTableOverride` returns `AE_SUPPORT` (`:111-117`) **[F]** | an SSDT path; so the whole DSDT of the board would be dumped, edited, recompiled and shipped, per firmware release | **Possible, fragile, no module for the tty.** An edited DSDT with `_HID "APMC0D08"` (`uart_dev_ns8250.c:506`: ns8250 class, shift 2, width 4), a `QWordMemory` range (ADDRESS64 is handled, `acpi_resource.c:364-395`), `Interrupt()` (`:104,169`) and `_DSD` `clock-frequency` (read at `uart_bus_acpi.c:96-100`, `acpi.c:1949-1964`) would attach with no code. The MCR hazard of section 1 stays. BT_ON would still need a module: FreeBSD has no userland that evaluates AML for a script. Second choice, only if (a) fails |
 | (d) device tree boot | The firmware has a `System Table Mode` setting under `Device Manager` -> `Raspberry Pi Configuration` -> `ACPI / Device Tree`; its DTB "is meant for the RPi downstream 6.1.y kernel" **[P: `rpi5-uefi` README:70,86-87]**. uart(4) matches `ns16550`/`ns16550a` only (`uart_dev_ns8250.c:526-531`); a module could add `DRIVER_MODULE(uart, simplebus ...)` matching `brcm,bcm7271-uart` **[F]** | in FreeBSD: `bcm2712`, `bcm7271`, `bcm7445`, `brcmstb` occur nowhere under `sys/dev`, `sys/arm64`, `sys/arm`; no driver for the BCM2712 SD host, PCIe root or RP1 USB, which UEFI/ACPI mode gives the board today (README:82 lists USB, SD, PCIe for ACPI) | **No.** It trades the tty for the USB, Wi-Fi and storage the board is tested with; state of GIC, timer and console in that mode **[U11]** |
 
-**The interrupt.** `interrupts = <GIC_SPI 276 IRQ_TYPE_LEVEL_HIGH>`, parent `gicv2` (`rpi: bcm2712.dtsi:286`, `:11`) **[L]**. Under ACPI the GSI is SPI + 32 = 308 (0x134). Cross-check: `sdio2` is SPI 274 (`rpi: bcm2712.dtsi:322`) and the board's DSDT gives `SDC1` GSI 0x132 = 306 **[R: `docs/pi5.md:32`]**; the GIC base in the MADT **[U2]**. A module gets the INTRNG number with `acpi_map_intr(child, 308, NULL)` (`acpi_resource.c:194-216`; with a NULL handle it defaults to level, active high, then `ACPI_BUS_MAP_INTR` on the parent, `nexus_acpi_map_intr`, `nexus.c:650-673`), stores it with `bus_set_resource(child, SYS_RES_IRQ, 0, irq, 1)`, and `uart_bus_attach` allocates it; `nexus_setup_intr` calls `intr_setup_irq` (`nexus.c:289-305`) **[F]**. That the line is delivered and not owned by the VPU firmware: **[U5]**.
+**The interrupt.** `interrupts = <GIC_SPI 276 IRQ_TYPE_LEVEL_HIGH>`, parent `gicv2` (`rpi: bcm2712.dtsi:286`, `:11`) **[L]**. Under ACPI the GSI is SPI + 32 = 308 (0x134). Cross-check: `sdio2` is SPI 274 (`rpi: bcm2712.dtsi:322`) and the board's DSDT gives `SDC1` GSI 0x132 = 306 **[R: `docs/pi5.md:32`]**; the GIC base in the MADT, read in section 6 **[B]**. A module gets the INTRNG number with `acpi_map_intr(child, 308, NULL)` (`acpi_resource.c:194-216`; with a NULL handle it defaults to level, active high, then `ACPI_BUS_MAP_INTR` on the parent, `nexus_acpi_map_intr`, `nexus.c:650-673`), stores it with `bus_set_resource(child, SYS_RES_IRQ, 0, irq, 1)`, and `uart_bus_attach` allocates it; `nexus_setup_intr` calls `intr_setup_irq` (`nexus.c:289-305`) **[F]**. That the line is delivered and not owned by the VPU firmware: **[U5]**.
 
 **Answer.** Route (a) works with symbols and interfaces that exist; (b) cannot; (c) works for the tty without a module but replaces the firmware's DSDT; (d) costs the rest of the board.
 
@@ -77,18 +78,18 @@ Two modules, no kernel change, one file set each (names provisional):
 | Id | Question | Read-only probe (no `/dev/mem`, no `dd`; `docs/boards.md:214` [R]) |
 | --- | --- | --- |
 | U1 | `uarta` clock at OS start (96 MHz?) | none by software before the radio; settled by the first HCI exchange at 115200: the reset event arrives only if the divisor is right |
-| U2 | Tables: any SSDT, any extra device, MADT GIC and GSI base | `acpidump -dt \| grep -i -E 'uart\|107d5\|APMC\|PNP05\|SSDT\|Gpio'`, `acpidump -t` (MADT), `devinfo -rv`, `devinfo -u \| grep 107d5` |
+| U2 | Tables: any SSDT, any extra device, MADT GIC and GSI base | **[B] answered, section 6**: no SSDT, no device at `0x107d50c000` or `0x107d508500`, GIC distributor `0x107fff9000`, GSI = SPI + 32 holds |
 | U3 | MCR, LCR, IER of `uarta` left by the firmware (AFE set?) | the UART module's check mode: three 32-bit reads through a kernel mapping (`bus_read_4`, the access `rp1fan` already makes on this board, `rpi4-wifi/docs/pi5-wlon-design.md:86`), no read of RBR, IIR or LSR |
 | U4 | Does `uart_bus_probe` pass on this block (loopback, FIFO count) | UART module with probe only; `devinfo -rv`, `dmesg` |
 | U5 | GSI 308 delivered; shared or masked by the VPU | `vmstat -i` after attach and a loopback transfer; `devinfo -rv` for the IRQ resource |
 | U6 | `gpiobus` and `gpioc` attach under a `nexus` child on this kernel | GIO module in check mode with the provider registered but `pin_set` refusing writes; `gpioctl -l`, `ls /dev/gpioc*` |
 | U7 | DATA and IODIR of bank 0: level and direction of 29 at boot | GIO module check mode (words logged with bit 29, as `cywfm` mode 1 would); never `dd` |
 | U8 | Does the VPU firmware write bank 0 at run time | two logged reads of DATA seconds apart with the radio idle; the Wi-Fi notes have no answer either |
-| U9 | Does `acpi_dsdt_load` take effect on this loader and board (fallback only) | `kenv`; `acpidump -dt`; no test until needed |
-| U10 | Function of GIO 24-27 and 29 at OS start | read of the pin-controller word +0x0c by the GIO module in check mode; `config.txt` of the FAT partition read as a file; the DTB there read with `fdtdump` as a file |
+| U9 | Does `acpi_dsdt_load` take effect on this loader and board (fallback only) | **[B]** `kenv` shows `acpi_dsdt_load="NO"` (default, nothing loaded); whether an override would take effect stays **[U]**: no test until needed |
+| U10 | Function of GIO 24-27 and 29 at OS start | **[B] half answered**: `config.txt` has no `gpio=` line and the DTB declares the pin functions (section 6), but what the VPU firmware left in the register stays **[U]**: read of the pin-controller word +0x0c by the GIO module in check mode |
 | U11 | What FreeBSD does in `Device Tree` mode on this firmware | none read-only (a firmware setting change); paper only, see (d) |
 | U12 | `config.txt` code letters (`a0`-`a5`) for fsel 3 and 4 on this chip | none; only relevant if the module does not write the mux |
-| U13 | Unit numbers: `uart1`, `gpiocN` | `devinfo`, `ls /dev/cuau* /dev/gpioc*` after load |
+| U13 | Unit numbers: `uart1`, `gpiocN` | **[B] before load**: only `uart0` (the PL011 console) and no `gpio` device exist, so the next `uart` unit is 1 and the first `gpioc` is 0; the numbers after a load stay **[U]**: `devinfo`, `ls /dev/cuau* /dev/gpioc*` |
 
 ## 5. Effort in sessions
 
@@ -96,14 +97,36 @@ Rows a later session can take one at a time (size, model):
 
 | Row | Size | Model |
 | --- | --- | --- |
-| 1. Board, read-only: U2, U13 and the files of the FAT partition (`config.txt`, DTB, `devinfo`, `acpidump`, `kenv`, `vmstat -i`, `kldstat`); no module loaded; write the results into this file | S | Sonnet |
-| 2. GIO module, check mode only: guards as pure functions with host tests, reservation, one read of DATA, IODIR and pin-controller word +0x0c, log; no write path; U7, U8, U10 | M | Opus |
-| 3. UART module, probe and attach only: identify, resources, MCR clear, `uart_bus_probe`/`attach`, loopback; no radio power; U3-U5 | M | Opus |
-| 4. GIO module write path and `gpio(4)` provider: pin 29 only, checked store under a mutex, 10 low/high cycles read back; U6 | M | Opus |
-| 5. Mux step (only if U10 needs it) and AFE class; first HCI reset at 115200 through the existing chain; U1, U12 | M | Opus |
-| 6. rc script and docs for the Pi 5 profile: `rpibt_*` defaults by board, README, CHANGELOG, man page, install steps with the way back | S | Sonnet |
-| 7. Radio on the Pi 5, 10 cycles with the patch and `hccontrol read_bd_addr` (the open Pi 5 row of `BACKLOG.md`, narrowed to this) | M | Sonnet |
+| 1. GIO module, check mode only: guards as pure functions with host tests, reservation, one read of DATA, IODIR and pin-controller word +0x0c, log; no write path; U7, U8, U10 | M | Opus |
+| 2. UART module, probe and attach only: identify, resources, MCR clear, `uart_bus_probe`/`attach`, loopback; no radio power; U3-U5 | M | Opus |
+| 3. GIO module write path and `gpio(4)` provider: pin 29 only, checked store under a mutex, 10 low/high cycles read back; U6 | M | Opus |
+| 4. Mux step (only if U10 needs it) and AFE class; first HCI reset at 115200 through the existing chain; U1, U12 | M | Opus |
+| 5. rc script and docs for the Pi 5 profile: `rpibt_*` defaults by board, README, CHANGELOG, man page, install steps with the way back | S | Sonnet |
+| 6. Radio on the Pi 5, 10 cycles with the patch and `hccontrol read_bd_addr` (the open Pi 5 row of `BACKLOG.md`, narrowed to this) | M | Sonnet |
 
-About seven sessions, two of them small. A request to the Wi-Fi project to drive `WL_ON` through the owner is the owner's decision and not a row.
+About six sessions, two of them small. A request to the Wi-Fi project to drive `WL_ON` through the owner is the owner's decision and not a row.
 
-**First row, exact scope.** On the Pi 5, with the owner present, no module load, no `config.txt` change, no `/dev/mem`: run and save `uname -a`, `kenv | grep smbios`, `acpidump -dt`, `acpidump -t` (MADT), `devinfo -rv`, `devinfo -u`, `vmstat -i`, `sysctl kern.conftxt | grep -i -E 'uart|gpio'`, `ls /dev/cuau* /dev/ttyu* /dev/gpioc*`; copy `config.txt` and the DTB from the FAT partition as files and read the latter with `fdtdump`; answer U2 and U13 and the part of U10 that `config.txt` shows; replace the matching `[U]` in this file with `[R]` facts, and delete or rewrite the sections the facts overturn.
+## 6. What the board's firmware tables and files say
+
+Read-only reads on the Pi 5 (FreeBSD 15.1-RELEASE-p7 GENERIC, UEFI firmware v0.3, ACPI mode); no module was loaded and no register was touched **[B]**.
+
+**ACPI.** `acpidump -t` lists the RSDP, XSDT and six tables under it besides the DSDT: FACP (HW_REDUCED), DBG2, GTDT, APIC (MADT), PPTT, SPCR, plus one table of 92 bytes whose signature `acpidump` does not print (the size fits an MCFG with the three PCIe segments the DSDT declares; not read further). There is no SSDT **[B]**. `acpidump -dt` of the DSDT (5341 bytes) declares `CPU0`-`CPU3`, `SOCB` (window `0x107c000000`, 64 MiB), `URT0`, `PCI0`-`PCI2` with `RES0`, `RP1B` with `XHC0` and `XHC1`, `SDC0` with `SDMM`, `SDC1` with `WLAN` **[B]**. Nothing in it names Bluetooth, a second UART, a GPIO controller, `UartSerialBus`, `GpioIo` or `GpioInt`; the only `OperationRegion` of a GPIO block is `0x107d517c00` (GIO_AON, in `SDC0`) **[B]**.
+
+**What describes the radio's UART and power line.** Not ACPI. The only UART in the tables is `URT0`, `_HID ARMH0011` (PL011) at `0x107d001000`, `_DSD clock-frequency` 44 000 000, GSI 153; SPCR and DBG2 point at it too **[B]**. Nothing is declared at `0x107d50c000` (`uarta`), at `0x107d508500` (GIO bank 0) or at `0x107d504100` (pin controller), and `devinfo -u` shows those ranges and the GSI of `uarta` free **[B]**. The DTB file on the FAT partition (`bcm2712-rpi-5-b.dtb`, parsed as a file; this boot is ACPI, so FreeBSD does not see it) does describe them **[B]**:
+
+| Node | Content |
+| --- | --- |
+| `/soc/serial@7d50c000` (alias `uarta`) | `brcm,bcm7271-uart`, `reg` `0x7d50c000` size `0x20`, `reg-names "uart"` only, `reg-shift` 2, `reg-io-width` 4, interrupt SPI `0x114` = 276 level high, `clock-frequency` 96 000 000, `skip-init`, `uart-has-rtscts`, `auto-flow-control`, `status okay`, `pinctrl-0` = `uarta_24_pins` and `bt_shutdown_pins` |
+| `/soc/serial@7d50c000/bluetooth` (alias `bluetooth`) | `brcm,bcm43438-bt`, `max-speed` 3 000 000, `shutdown-gpios` = GIO node, pin 29, flag 0 (active high), `local-bd-address` (empty in the file) |
+| `/soc/pinctrl@7d504100` | `brcm,bcm2712-pinctrl`, `reg` size `0x30`; `uarta_24_pins`: gpio24 rts, gpio25 cts (pull up), gpio26 txd, gpio27 rxd (pull up), function `uart0`; `bt_shutdown_pins`: gpio29 function `gpio`; `wl_on_pins`: gpio28 function `gpio` |
+| `/soc/gpio@7d508500` (alias `gio`) | `brcm,brcmstb-gpio` (the compatible string in this file is not `bcm7445-gpio`), `reg` size `0x40`, `brcm,gpio-bank-widths` 32 and 4, `brcm,gpio-direct`; line names 24 to 31: `BT_RTS`, `BT_CTS`, `BT_TXD`, `BT_RXD`, `WL_ON`, `BT_ON`, `WIFI_SDIO_CLK`, `WIFI_SDIO_CMD` |
+
+The DTB addresses are the ACPI ones minus `0x1000000000` (`URT0` is `0x7d001000` in the DTB and `0x107d001000` in the DSDT; `SOCB` maps `0x107c000000`), so `uarta` is `0x107d50c000` and the GIO bank `0x107d508500` as section 2 and 3 assumed **[B]**. The DTB's `serial10` and `console` alias is the PL011 at `0x7d001000`, the same block FreeBSD uses as console (`hw.uart.console` is `dt:pl011,mm:0x107d001000` **[B]**).
+
+**Interrupt numbering.** `URT0` declares GSI 0x99 = 153 and `vmstat -i` shows `gic0,s121: uart0`; the DTB gives SPI 0x79 = 121 for the same block. `SDC1` declares 0x132 = 306 and `vmstat -i` shows `gic0,s274` for `sdhci_acpi1`. GSI = SPI + 32 holds on this board, so `uarta` (SPI 276) would be GSI 308 **[B]**. The MADT is GICv2: distributor `0x107fff9000`, CPU interface `0x107fffa000`, GICV `0x107fffe000`, GICH `0x107fffc000`, no redistributor **[B]**; `devinfo -rv` shows `gic0` on `0x107fff9000` and `0x107fffa000` **[B]**. That the VPU firmware does not own SPI 276 stays [U5].
+
+**What GENERIC attaches.** `devinfo -rv` under `acpi0`: `cpu0`-`cpu3`, `uart0` (PL011, `ARMH0011`), `pcib0` with `pci0` and `pcib1` (disabled `PCI0` and `PCI2`), `xhci0` (one USB serial adapter below it) and `xhci1`, `sdhci_acpi0` (`mmc0`, `mmcsd0`) and `sdhci_acpi1` (`mmc1`), `psci0`, `gic0`, `generic_timer0`, `pmu0` **[B]**. Nothing is attached to `uarta`, to the GIO bank or to the pin controller; there is no `gpio`, `gpiobus` or `gpioc` device, `gpioctl -l` fails with `gpio_open: No such file or directory`, and `ls /dev/gpioc*` finds nothing **[B]**. `/dev/cuau0` and `/dev/ttyu0` exist, from the PL011 console **[B]**. `sysctl kern.conftxt` shows `device uart`, `uart_ns8250`, `gpio`, `gpioled`, `gpioregulator` and several SoC GPIO drivers, but none for this SoC **[B]**. There is no device tree on this boot: `ofwdump -a` fails **[B]**.
+
+**`config.txt`.** `armstub=RPI_EFI.fd`, `device_tree_address=0x1f0000`, `device_tree_end=0x210000`, `framebuffer_depth=32`, `disable_overscan=1`, `usb_max_current_enable=1`, `force_turbo=1`, `enable_uart=1`, `dtparam=uart0_console`. There is no `gpio=` line, no `dtoverlay=` line and no `dtparam=` that touches `uarta` or the GIO **[B]**. Overlays present on the partition are `disable-bt.dtbo`, `mmc.dtbo` and `pwm.dtbo`; `disable-bt.dtbo` targets the older SoC's UART and Bluetooth labels (`uart1`, `uart0`, `bt`, `bt_pins`), none of which exist in the Pi 5 DTB **[B]**. So nothing in `config.txt` configures the pins of `uarta`; their function at OS start stays [U10].
+
+**For a UART driver this means.** The firmware tables give none of the four things the module has to supply itself: the register window (`0x107d50c000`, size `0x20`, from the DTB file), the interrupt (GSI 308, derived), the input clock (96 MHz, DTB only; `URT0` is a different block with 44 MHz) and the pin function and BT_ON line (DTB only). The module's `identify` route (section 2, route a) is the one that fits: the ranges are free in the resource manager, so a nexus child can reserve them. That the DTB values match what the hardware does at run time is not read: [U1], [U3], [U5], [U10].
