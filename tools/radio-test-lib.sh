@@ -53,6 +53,12 @@ pick() {
 	printf '%s\n' "$stepOut" | sed -n "$1" | head -n 1
 }
 
+# pickKey key: the value of the first "key=value" line of the last step
+# output (the -q output of rpibtprobe and rpibtfw); empty if there is none.
+pickKey() {
+	printf '%s\n' "$stepOut" | sed -n "s/^$1=//p" | head -n 1
+}
+
 # stageNumber name: 1..5 for power probe patch attach stack, 0 otherwise.
 stageNumber() {
 	case $1 in

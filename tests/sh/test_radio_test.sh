@@ -4,8 +4,8 @@
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
 # tools/radio-test.sh with stub commands (radio-stubs.sh): order of steps
-# per stage, arguments from every variable, the summary line parsed from
-# stub output, refusals, -k, MISMATCH, signals.  Failing steps and the log
+# per stage, arguments from every variable, the summary line read from the
+# -q key=value output of the stubs, refusals, -k, MISMATCH, signals.  Failing steps and the log
 # written ahead of each step are in test_radio_test_fail.sh.
 #   sh tests/sh/test_radio_test.sh
 
@@ -16,8 +16,8 @@ mktmp
 
 P="rpibtpower -f /dev/gpioc0 -p 42"
 FWD=/usr/local/share/rpibt/firmware
-PROBE="rpibtprobe -d /dev/cuau0 -s 115200"
-FW="rpibtfw -d /dev/cuau0 -s 115200 -D $FWD -S auto"
+PROBE="rpibtprobe -d /dev/cuau0 -s 115200 -q"
+FW="rpibtfw -d /dev/cuau0 -s 115200 -D $FWD -S auto -q"
 ATT="rpibtattach -d /dev/cuau0 -s 115200 -n ubt8 -p $PIDF"
 lines() { printf '%s\n' "$@"; }
 calls() { grep -v '^sync\|^sysctl' "$LOG"; }
@@ -82,8 +82,8 @@ run
 expectStatus "all variables" 0 "$rc"
 PW="rpibtpower -f /dev/gpioc1 -p 0 -H -I -R /dev/gpioc2 -r 14"
 expectEq "all variables: arguments" "$(lines "$PW cycle" "$PW status" \
-    "rpibtprobe -d /dev/cuau1 -s 921600" \
-    "rpibtfw -d /dev/cuau1 -s 921600 -f /fw/x.hcd -a b8:27:eb:00:00:01" \
+    "rpibtprobe -d /dev/cuau1 -s 921600 -q" \
+    "rpibtfw -d /dev/cuau1 -s 921600 -f /fw/x.hcd -a b8:27:eb:00:00:01 -q" \
     "kldstat -q -m ng_h4" "kldload $WORK/ng_h4.ko" \
     "rpibtattach -d /dev/cuau1 -s 921600 -n ubt3 -p $PIDF" "ngctl info ubt3:" \
     "ngctl msg ubt3: get_stat" "service bluetooth onestart ubt3" \
@@ -96,7 +96,7 @@ reset
 setenv POWER_PIN ""; setenv FIRMWARE_DIR /d
 run -s patch
 expectNotIn "no power pin: no rpibtpower" "$LOG" rpibtpower
-expectIn "firmware dir" "$LOG" "-D /d -S auto"
+expectIn "firmware dir" "$LOG" "-D /d -S auto -q"
 expectStatus "no power pin" 0 "$rc"
 reset
 setenv BDADDR b8:27:eb:12:34:56
@@ -170,11 +170,14 @@ expectNotIn "same radio every cycle: no MISMATCH" "$OUT" MISMATCH
 expectIn "3 of 3" "$OUT" "radio-test: 3 of 3 cycles ok"
 reset
 sed 's/12:34:56/ff:ff:ff/' > "$WORK/out.rpibtfw.2" <<'FW2'
-version before: lmp subversion 0x2209, hci revision 0x2209
-version after:  lmp subversion 0x4106, hci revision 0x4106
-records sent: 174
-address: b8:27:eb:12:34:56
-time: 600 ms
+result=ok
+lmpSubversionBefore=0x2209
+hciRevisionBefore=0x2209
+lmpSubversionAfter=0x4106
+hciRevisionAfter=0x4106
+recordsSent=174
+address=b8:27:eb:12:34:56
+timeMs=600
 FW2
 run -n 3 -s patch
 expectIn "address change flagged" "$OUT" "cycle 2: stage=patch result=FAILED:mismatch version=0x2209/0x4106 addr=b8:27:eb:ff:ff:ff time_ms=600 rx=- tx=- errors=- MISMATCH"
@@ -182,9 +185,17 @@ expectEq "cycle 3 compares with cycle 1" "cycle 3: stage=patch result=ok version
 expectIn "2 of 3" "$OUT" "radio-test: 2 of 3 cycles ok"
 expectStatus "mismatch fails the run" 1 "$rc"
 reset
-printf 'version before: lmp subversion 0x2209, hci revision 0x2209\nversion after:  lmp subversion 0x4107, hci revision 0x4107\naddress: b8:27:eb:12:34:56\ntime: 5 ms\n' > "$WORK/out.rpibtfw.2"
+printf 'result=ok\nlmpSubversionBefore=0x2209\nlmpSubversionAfter=0x4107\naddress=b8:27:eb:12:34:56\ntimeMs=5\n' > "$WORK/out.rpibtfw.2"
 run -n 2 -s patch
 expectIn "version change flagged" "$OUT" "version=0x2209/0x4107 addr=b8:27:eb:12:34:56 time_ms=5 rx=- tx=- errors=- MISMATCH"
+
+# Only the -q key=value lines are read: prose, or a key that is only a
+# prefix of the line, gives nothing.
+reset
+printf 'version before: lmp subversion 0x2209, hci revision 0x2209\nversion after:  lmp subversion 0x4106, hci revision 0x4106\naddress: b8:27:eb:12:34:56\ntime: 612 ms\n' > "$WORK/out.rpibtfw"
+printf 'lmp:        version 6 subversion 0x2209\naddress:    43:43:B0:12:34:56\nxaddress=ff:ff:ff:ff:ff:ff\n' > "$WORK/out.rpibtprobe"
+run -s patch
+expectEq "prose is not parsed" "cycle 1: stage=patch result=ok version=-/- addr=- time_ms=- rx=- tx=- errors=-" "$(summaryOf 1)"
 
 # INT, TERM and HUP undo the current cycle and power the radio off.
 for sig in TERM INT HUP; do
