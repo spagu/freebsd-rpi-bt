@@ -180,6 +180,24 @@ rpibt_power_pin="0"
 rpibt_power_flags="-H -I"
 .Ed
 .Pp
+Pi 5 booted with ACPI: the UART and BT_ON come from
+.Xr rpi5bt 4
+loaded with
+.Va hw.rpi5bt.uart=2
+and
+.Va hw.rpi5bt.gio=2 ;
+the unit numbers are those of a board with no other
+.Xr uart 4
+than the console and no other
+.Xr gpio 4
+controller (compiled, not run):
+.Bd -literal -offset indent
+rpibt_enable="YES"
+rpibt_tty="/dev/cuau1"
+rpibt_gpio_device="/dev/gpioc0"
+rpibt_power_pin="29"
+.Ed
+.Pp
 Start by hand:
 .Bd -literal -offset indent
 service rpibt start
@@ -188,6 +206,7 @@ hccontrol -n ubt8hci read_bd_addr
 .Ed
 .Sh SEE ALSO
 .Xr ng_h4 4 ,
+.Xr rpi5bt 4 ,
 .Xr rc.conf 5 ,
 .Xr hccontrol 8 ,
 .Xr rpibtattach 8 ,
@@ -203,4 +222,6 @@ is changed as described in
 .Pa docs/hardware.md .
 The script has run, and the whole chain with it, against a simulated radio.
 It has not run against the real radio, and not on a Pi 4.
-The Pi 5's UART has no driver in FreeBSD 15.1.
+The Pi 5's UART has no driver in FreeBSD 15.1;
+.Xr rpi5bt 4
+supplies one and BT_ON, compiled but not yet run.

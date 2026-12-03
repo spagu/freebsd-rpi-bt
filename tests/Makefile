@@ -16,6 +16,7 @@
 #   test_btpatchfile     lib/btpatchfile.c
 #   test_btboard         lib/btboard.c (serial text, tty unit, baud clock)
 #   test_tools           tools/rpibtfw.c, tools/rpibtprobe.c (-q, -S auto, speed refusal)
+#   test_rpi5btrule      driver/rpi5bt/rpi5btrule.c, rpi5btregs.c (Pi 5 module)
 #
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
 # inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).
@@ -27,11 +28,12 @@
 CC ?=		cc
 ROOT =		..
 DRIVER =	$(ROOT)/driver
+RPI5 =		$(DRIVER)/rpi5bt
 LIB =		$(ROOT)/lib
 B =		build
 
 STD =		-std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror
-INC =		-I$(DRIVER) -I$(LIB) -I.
+INC =		-I$(DRIVER) -I$(RPI5) -I$(LIB) -I.
 LIBCFLAGS =	$(STD) -O0 -g --coverage $(INC)
 TESTCFLAGS =	$(STD) -O0 -g -DREPO_ROOT='"$(ROOT)"' $(INC)
 WRAP =		-Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=poll \
@@ -53,7 +55,7 @@ ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
 		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
 		$(B)/test_btbringup_real $(B)/test_btpatchfile \
-		$(B)/test_btboard $(B)/test_tools
+		$(B)/test_btboard $(B)/test_tools $(B)/test_rpi5btrule
 
 HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
 
@@ -66,7 +68,7 @@ test: $(ALL)
 	@if [ -f run-stub-tests.sh ]; then sh run-stub-tests.sh || exit 1; fi
 
 coverage: test
-	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan
+	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan rpi5btrule rpi5btregs
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
 	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
 
@@ -111,6 +113,12 @@ $(B)/btpatchfile.o: $(LIB)/btpatchfile.c $(LIB)/btbringup.h
 $(B)/btboard.o: $(LIB)/btboard.c $(LIB)/btboard.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btboard.o $(LIB)/btboard.c
+$(B)/rpi5btrule.o: $(RPI5)/rpi5btrule.c $(RPI5)/rpi5btrule.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/rpi5btrule.o $(RPI5)/rpi5btrule.c
+$(B)/rpi5btregs.o: $(RPI5)/rpi5btregs.c $(RPI5)/rpi5btrule.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/rpi5btregs.o $(RPI5)/rpi5btregs.c
 # The tools with main renamed, so that a test can call it in a child.
 $(B)/rpibtfw.o: $(ROOT)/tools/rpibtfw.c $(LIB)/btboard.h $(LIB)/btbringup.h
 	@mkdir -p $(B)
@@ -188,3 +196,6 @@ $(B)/stubrun.o: stub/stubrun.c stub/stubrun.h
 $(B)/test_tools: test_tools.c $(HDRS) stub/stubrun.h $(PURE) $(TTY) $(BRING) $(BOARD) $(TOOLS) $(RADIO) $(B)/stubrun.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_tools test_tools.c $(PURE) $(TTY) $(BRING) $(BOARD) $(TOOLS) $(RADIO) $(B)/stubrun.o $(WRAP) $(LDLIBS)
+$(B)/test_rpi5btrule: test_rpi5btrule.c testlib.h $(B)/rpi5btrule.o $(B)/rpi5btregs.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_rpi5btrule test_rpi5btrule.c $(B)/rpi5btrule.o $(B)/rpi5btregs.o $(LDLIBS)

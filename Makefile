@@ -15,11 +15,12 @@ INSTALL?=	install
 FWDIR=		${DESTDIR}${PREFIX}/share/rpibt/firmware
 TESTDIR=	${DESTDIR}${PREFIX}/share/rpibt
 TESTTOOLS=	radio-test.sh radio-test-lib.sh
-MAN4=		ng_h4.4
+MAN4=		ng_h4.4 rpi5bt.4
 MAN8=		rpibt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 
 help:
 	@echo "make module     build driver/ng_h4.ko (FreeBSD, kernel sources in /usr/src/sys)"
+	@echo "make module-pi5 build driver/rpi5bt/rpi5bt.ko, Pi 5 UART and BT_ON (FreeBSD arm64)"
 	@echo "make tools      build rpibtprobe, rpibtfw, rpibtpower, rpibtattach (FreeBSD)"
 	@echo "make firmware   fetch and verify the patch files into firmware/"
 	@echo "make install    module to MODDIR, programs to PREFIX/sbin, rc.d/rpibt to"
@@ -32,6 +33,7 @@ help:
 	@echo "                DESTDIR, PREFIX (/usr/local), MODDIR (/boot/modules) and"
 	@echo "                MANDIR (PREFIX/share/man) move the targets"
 	@echo "make load       load the built module (FreeBSD, root)"
+	@echo "make install-pi5 / uninstall-pi5   rpi5bt.ko to / from MODDIR (root)"
 	@echo "make unload     unload ng_h4 (FreeBSD, root)"
 	@echo "make status     loaded modules and netgraph nodes (FreeBSD)"
 	@echo "make test       host tests of the kernel-independent code"
@@ -40,6 +42,18 @@ help:
 
 module:
 	cd driver && ${MAKE}
+
+module-pi5:
+	cd driver/rpi5bt && ${MAKE}
+
+install-pi5: module-pi5
+	${INSTALL} -d ${DESTDIR}${MODDIR}
+	${INSTALL} -m 0555 driver/rpi5bt/rpi5bt.ko ${DESTDIR}${MODDIR}/rpi5bt.ko
+	@if [ -z "${DESTDIR}" ]; then kldxref ${MODDIR}; fi
+
+uninstall-pi5:
+	rm -f ${DESTDIR}${MODDIR}/rpi5bt.ko
+	@if [ -z "${DESTDIR}" ]; then kldxref ${MODDIR}; fi
 
 tools:
 	cd tools && ${MAKE}
@@ -107,6 +121,7 @@ coverage:
 
 clean:
 	-cd driver && ${MAKE} clean
+	-cd driver/rpi5bt && ${MAKE} clean
 	-cd tools && ${MAKE} clean
 
-.PHONY: help module tools firmware install install-man uninstall uninstall-man load unload status test coverage clean
+.PHONY: help module module-pi5 install-pi5 uninstall-pi5 tools firmware install install-man uninstall uninstall-man load unload status test coverage clean

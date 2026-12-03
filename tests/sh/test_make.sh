@@ -153,6 +153,22 @@ for p in $MAN8; do
 	expectLines "top uninstall man" "rm -f /stage/usr/local/share/man/man8/$p.gz"
 done
 expectNotIn "uninstall leaves the firmware" "$WORK/out" "rm -f /stage/usr/local/share/rpibt/firmware"
+expectLines "top uninstall man, Pi 5 module" \
+    "rm -f /stage/usr/local/share/man/man4/rpi5bt.4.gz"
+
+# The Pi 5 module is installed on its own, never by `install`.
+dry . install DESTDIR=/stage
+expectNotIn "install leaves out rpi5bt.ko" "$WORK/out" "rpi5bt.ko"
+expectLines "install installs the rpi5bt man page" \
+    "gzip -cn9 man/rpi5bt.4 > /stage/usr/local/share/man/man4/rpi5bt.4.gz"
+dry . install-pi5 DESTDIR=/stage
+expectStatus "install-pi5" 0 "$rc"
+expectLines "install-pi5" \
+    "install -d /stage/boot/modules" \
+    "install -m 0555 driver/rpi5bt/rpi5bt.ko /stage/boot/modules/rpi5bt.ko"
+dry . uninstall-pi5 DESTDIR=/stage
+expectStatus "uninstall-pi5" 0 "$rc"
+expectLines "uninstall-pi5" "rm -f /stage/boot/modules/rpi5bt.ko"
 
 dry . help
 expectStatus "help" 0 "$rc"
