@@ -34,6 +34,9 @@ auxShimReset(void)
 	auxShim.mu[8] = 0x3;			/* CNTL: RX and TX on */
 	auxShim.mu[9] = 0x00080301;		/* STAT: 8 in RX FIFO */
 	auxShim.mu[10] = 0;			/* BAUD: reset value */
+	auxShim.maxUnit = 2;			/* uart0 PL011, uart1 mini UART */
+	auxShim.muUnit = 1;
+	auxShim.absentUnit = auxShim.detachedUnit = -1;
 }
 
 int
@@ -42,6 +45,162 @@ auxShimEvent(int what)
 
 	cold = auxShim.cold;
 	return (shimModule->evhand(NULL, what, NULL));
+}
+
+/* The fake uart(4) units, rebuilt from auxShim before every request. */
+struct shimDevice {
+	struct uart_softc sc;
+	int attached;
+};
+static struct shimDevice shimUnits[4];
+static struct uart_class shimMuClass = { "aux-uart" };
+static struct uart_class shimPl011Class = { "pl011" };
+static struct mtx shimSpin = { &auxShim.spinDepth };
+static struct mtx shimTtyMtx = { &auxShim.ttyDepth };
+static struct tty shimTty;
+extern shimSysctlHandler *shimSysctlProc_quiet;
+
+static void
+shimUnitsBuild(void)
+{
+	struct shimDevice *d;
+	size_t i;
+
+	memset(shimUnits, 0, sizeof(shimUnits));
+	shimTty.t_flags = auxShim.muTtyFlags;
+	shimTty.t_mtx = &shimTtyMtx;
+	for (i = 0; i < nitems(shimUnits); i++) {
+		d = &shimUnits[i];
+		d->attached = (int)i != auxShim.detachedUnit;
+		d->sc.sc_class = &shimPl011Class;
+		d->sc.sc_hwmtx = &shimSpin;
+		d->sc.sc_u.u_tty.tp = &shimTty;
+		if ((int)i != auxShim.muUnit)
+			continue;
+		d->sc.sc_class = &shimMuClass;
+		d->sc.sc_bas.bst = &auxShim;
+		d->sc.sc_bas.bsh = shimNodeMu;
+		d->sc.sc_opened = auxShim.muOpened;
+		d->sc.sc_leaving = auxShim.muLeaving;
+		d->sc.sc_sysdev = auxShim.muSysdev ?
+		    (struct uart_devinfo *)&auxShim : NULL;
+		if (auxShim.muNoTty)
+			d->sc.sc_u.u_tty.tp = NULL;
+	}
+}
+
+int
+auxShimQuiet(int write, int value)
+{
+	struct sysctl_req req;
+
+	shimUnitsBuild();
+	memset(&req, 0, sizeof(req));
+	auxShim.quietRead = -1;
+	if (write)
+		req.newptr = &value;
+	else
+		req.oldptr = &auxShim.quietRead;
+	return (shimSysctlProc_quiet(NULL, NULL, 0, &req));
+}
+
+int
+sysctl_handle_int(struct sysctl_oid *oidp, void *arg1, intptr_t arg2,
+    struct sysctl_req *req)
+{
+
+	(void)oidp;
+	(void)arg2;
+	if (auxShim.sysctlError != 0)
+		return (auxShim.sysctlError);
+	if (req->oldptr != NULL)
+		*(int *)req->oldptr = *(int *)arg1;
+	if (req->newptr != NULL)
+		*(int *)arg1 = *(const int *)req->newptr;
+	return (0);
+}
+
+void
+mtx_lock_spin(struct mtx *m)
+{
+
+	(*m->depth)++;
+}
+
+void
+mtx_unlock_spin(struct mtx *m)
+{
+
+	(*m->depth)--;
+}
+
+void
+tty_lock(struct tty *tp)
+{
+
+	(*tp->t_mtx->depth)++;
+}
+
+void
+tty_unlock(struct tty *tp)
+{
+
+	(*tp->t_mtx->depth)--;
+}
+
+void
+bus_topo_lock(void)
+{
+
+	auxShim.topoDepth++;
+}
+
+void
+bus_topo_unlock(void)
+{
+
+	auxShim.topoDepth--;
+}
+
+devclass_t
+devclass_find(const char *name)
+{
+
+	if (auxShim.noDevclass || strcmp(name, "uart") != 0)
+		return (NULL);
+	return ((devclass_t)shimUnits);
+}
+
+int
+devclass_get_maxunit(devclass_t dc)
+{
+
+	(void)dc;
+	return (auxShim.maxUnit);
+}
+
+device_t
+devclass_get_device(devclass_t dc, int unit)
+{
+
+	(void)dc;
+	if (unit == auxShim.absentUnit)
+		return (NULL);
+	return (&shimUnits[unit]);
+}
+
+int
+device_is_attached(device_t dev)
+{
+
+	return (dev->attached);
+}
+
+void *
+device_get_softc(device_t dev)
+{
+
+	return (&dev->sc);
 }
 
 int
@@ -197,6 +356,9 @@ bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h, bus_size_t o,
 
 	(void)t;
 	auxShim.writes++;
+	if (auxShim.cold == 0 && (auxShim.topoDepth != 1 ||
+	    auxShim.ttyDepth != 1 || auxShim.spinDepth != 1))
+		auxShim.unlockedWrites++;
 	if (r == NULL || shimMuOff(h))
 		return;
 	if (h == shimNodeMu && o == 0x08) {

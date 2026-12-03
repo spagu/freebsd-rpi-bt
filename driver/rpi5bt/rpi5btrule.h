@@ -66,8 +66,10 @@
 #define	RPI5BT_REG_IER		1
 #define	RPI5BT_REG_LCR		3
 #define	RPI5BT_REG_MCR		4
-#define	RPI5BT_MCR_AFE		0x20	/* auto flow control */
+#define	RPI5BT_MCR_AFE		0x20	/* auto flow control [U] here */
 #define	RPI5BT_MCR_PRESCALE	0x80
+/* MCR bits a 16550 reads back as written: DTR, RTS, OUT1, OUT2, loop. */
+#define	RPI5BT_MCR_READBACK	0x1f
 /* Bits that make FreeBSD's ns8250_probe() answer ENXIO. */
 #define	RPI5BT_MCR_REFUSED	(RPI5BT_MCR_AFE | RPI5BT_MCR_PRESCALE)
 
@@ -130,6 +132,14 @@ enum rpi5btState {
 	RPI5BT_STATE_FAILED	/* gio: a read-back showed another bit */
 };
 
+/* hw.rpi5bt.afe, and what it did at attach. */
+enum rpi5btAfe {
+	RPI5BT_AFE_OFF = 0,	/* tunable 0: the plain ns8250 class */
+	RPI5BT_AFE_ON = 1,	/* tunable 1; at attach: AFE set, read back */
+	RPI5BT_AFE_NOT_TAKEN,	/* the read-back differed: AFE left off */
+	RPI5BT_AFE_BAD		/* any other tunable value: off, logged */
+};
+
 /* What the guards look at, gathered by rpi5bt.c. */
 struct rpi5btFacts {
 	const char	*product;	/* smbios.system.product */
@@ -149,6 +159,11 @@ unsigned	rpi5btGsi(unsigned spi);
 unsigned	rpi5btUartRegOffset(unsigned reg);
 uint32_t	rpi5btMcrSanitise(uint32_t mcr);
 int		rpi5btDivisor(int rclk, int baud);
+
+/* UART: auto flow control in MCR, on top of uart(4)'s cached MCR. */
+enum rpi5btAfe	rpi5btAfeParse(int value);
+uint32_t	rpi5btMcrAfe(uint32_t mcr, bool on);
+bool		rpi5btMcrAfeOk(uint32_t wrote, uint32_t readBack);
 
 /* Tunable values and guards. */
 enum rpi5btMode	rpi5btModeParse(int value);
@@ -175,5 +190,12 @@ void	rpi5btUartText(char *buf, size_t len, enum rpi5btState state,
 	    enum rpi5btGuard guard, uint32_t mcr, uint32_t lcr, uint32_t ier);
 void	rpi5btGioText(char *buf, size_t len, enum rpi5btState state,
 	    enum rpi5btGuard guard, uint32_t word1, uint32_t word2);
+
+/*
+ * hw.rpi5bt.afe_state: "off", "off: bad value", "on: mcr 0x..",
+ * "not taken: wrote 0x.. read 0x..".
+ */
+void	rpi5btAfeText(char *buf, size_t len, enum rpi5btAfe afe,
+	    uint32_t wrote, uint32_t readBack);
 
 #endif /* _RPI5BTRULE_H_ */

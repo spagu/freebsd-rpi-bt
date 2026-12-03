@@ -74,6 +74,46 @@ testMcr(void)
 	CHECK_EQ(rpi5btMcrSanitise(0xffffffffu), 0xffffff5fu);
 }
 
+/* Auto flow control: the tunable, the bit in MCR, the read-back check. */
+static void
+testAfe(void)
+{
+	char buf[RPI5BT_TEXT_LEN];
+
+	CHECK_EQ(rpi5btAfeParse(0), RPI5BT_AFE_OFF);
+	CHECK_EQ(rpi5btAfeParse(1), RPI5BT_AFE_ON);
+	CHECK_EQ(rpi5btAfeParse(2), RPI5BT_AFE_BAD);
+	CHECK_EQ(rpi5btAfeParse(-1), RPI5BT_AFE_BAD);
+
+	/* ns8250 leaves IE, RTS and DTR in MCR after probe and attach. */
+	CHECK_EQ(rpi5btMcrAfe(0x0b, true), 0x2b);
+	CHECK_EQ(rpi5btMcrAfe(0x2b, true), 0x2b);
+	CHECK_EQ(rpi5btMcrAfe(0x2b, false), 0x0b);
+	CHECK_EQ(rpi5btMcrAfe(0x0b, false), 0x0b);
+	/* Prescale is kept; bits past the register's 8 are cut. */
+	CHECK_EQ(rpi5btMcrAfe(0x80, true), 0xa0);
+	CHECK_EQ(rpi5btMcrAfe(0xffffff00u, true), 0x20);
+	CHECK_EQ(rpi5btMcrAfe(0xffu, false), 0xdf);
+
+	CHECK(rpi5btMcrAfeOk(0x2b, 0x2b));
+	/* Bits 6 and 7 and the upper bytes are not compared. */
+	CHECK(rpi5btMcrAfeOk(0x2b, 0xffffffebu));
+	/* A 16550 without AFE reads bit 5 as 0. */
+	CHECK(!rpi5btMcrAfeOk(0x2b, 0x0b));
+	/* AFE set but RTS lost: not what was written. */
+	CHECK(!rpi5btMcrAfeOk(0x2b, 0x29));
+	CHECK(!rpi5btMcrAfeOk(0x2b, 0x00));
+
+	rpi5btAfeText(buf, sizeof(buf), RPI5BT_AFE_OFF, 0, 0);
+	CHECK_STR(buf, "off");
+	rpi5btAfeText(buf, sizeof(buf), RPI5BT_AFE_BAD, 0, 0);
+	CHECK_STR(buf, "off: bad value");
+	rpi5btAfeText(buf, sizeof(buf), RPI5BT_AFE_ON, 0x2b, 0x2b);
+	CHECK_STR(buf, "on: mcr 0x2b");
+	rpi5btAfeText(buf, sizeof(buf), RPI5BT_AFE_NOT_TAKEN, 0x2b, 0x0b);
+	CHECK_STR(buf, "not taken: wrote 0x2b read 0x0b");
+}
+
 /* The divisors ns8250 picks on the 96 MHz clock, and its refusals. */
 static void
 testDivisor(void)
@@ -253,6 +293,7 @@ main(void)
 {
 	testAddresses();
 	testMcr();
+	testAfe();
 	testDivisor();
 	testModes();
 	testRevision();

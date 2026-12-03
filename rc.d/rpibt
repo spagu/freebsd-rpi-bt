@@ -18,6 +18,11 @@
 #   rpibt_power_flags      extra rpibtpower flags, "-H -I" on the Pi 4
 #   rpibt_rts_pin          SoC pin held low while powered; empty = none
 #   rpibt_rts_gpio_device  GPIO controller of that pin
+#   rpibt_rx_quiet         YES on the mini UART route with rpibtaux.ko
+#                          loaded: before each power-off or power cycle,
+#                          turn the closed tty's receiver off (sysctl
+#                          hw.rpibtaux.quiet=1); if that fails the radio
+#                          is left powered.  Default NO
 #   rpibt_firmware_dir     directory of the patch files
 #   rpibt_firmware_file    one patch file instead of the directory
 #   rpibt_bdaddr           address to write; empty = derive from the board
@@ -52,6 +57,7 @@ load_rc_config $name
 : ${rpibt_power_flags:=""}
 : ${rpibt_rts_pin:=""}
 : ${rpibt_rts_gpio_device:="/dev/gpioc0"}
+: ${rpibt_rx_quiet:="NO"}
 : ${rpibt_firmware_dir:="/usr/local/share/rpibt/firmware"}
 : ${rpibt_firmware_file:=""}
 : ${rpibt_bdaddr:=""}
@@ -88,9 +94,33 @@ rpibt_power()
 	"${rpibt_bindir}/rpibtpower" "$@" "${action}"
 }
 
-# rpibt_stage_power: power cycle the radio.
+# rpibt_quiet: with rpibt_rx_quiet and a power line, turn the mini UART's
+# receiver off while its tty is closed.  The receiver stays on after a
+# close, and a radio without power may hold the RX line low: a stream of
+# 0x00 characters and an interrupt for each (rpibtaux(4)).  Fails if the
+# module is not loaded or the tty is still open.
+rpibt_quiet()
+{
+	checkyesno rpibt_rx_quiet || return 0
+	[ -n "${rpibt_power_pin}" ] || return 0
+	sysctl hw.rpibtaux.quiet=1 >/dev/null
+}
+
+# rpibt_power_off: quiet the receiver, then drive the power line off; if
+# the receiver could not be quieted, leave the radio powered and fail.
+rpibt_power_off()
+{
+	if ! rpibt_quiet; then
+		warn "rpibt: receiver not quieted, radio left powered"
+		return 1
+	fi
+	rpibt_power off
+}
+
+# rpibt_stage_power: power cycle the radio, the receiver quieted first.
 rpibt_stage_power()
 {
+	rpibt_quiet || return 1
 	rpibt_power cycle
 }
 
@@ -153,13 +183,13 @@ rpibt_attach_stop()
 }
 
 # rpibt_unwind: undo the stages that ran, last first, then drive the power
-# line off (an output, low) in every case.
+# line off (an output, low) in every case, unless rpibt_power_off keeps it.
 rpibt_unwind()
 {
 	[ "${didStack}" -eq 0 ] || service bluetooth onestop "${rpibt_node}" \
 	    >/dev/null 2>&1
 	[ "${didAttach}" -eq 0 ] || rpibt_attach_stop
-	rpibt_power off
+	rpibt_power_off
 	didStack=0 didAttach=0
 }
 
@@ -187,12 +217,13 @@ rpibt_start()
 }
 
 # rpibt_stop: reverse of start, safe to run when nothing is up; ends with
-# the power line an output driven low.
+# the power line an output driven low (see rpibt_power_off for the one
+# exception).
 rpibt_stop()
 {
 	service bluetooth onestop "${rpibt_node}" >/dev/null 2>&1
 	rpibt_attach_stop
-	rpibt_power off
+	rpibt_power_off
 }
 
 # rpibt_status: pid of rpibtattach and the counters of the h4 node.

@@ -41,6 +41,19 @@ struct auxShimState {
 	int writes;
 	char log[512];		/* the last line printed */
 	int lines;
+	/* uart(4) units for hw.rpibtaux.quiet. */
+	int noDevclass;		/* devclass_find("uart") fails */
+	int maxUnit;		/* devclass_get_maxunit() */
+	int muUnit;		/* unit of class aux-uart, -1 = none */
+	int absentUnit;		/* a unit number without a device, -1 = none */
+	int detachedUnit;	/* a unit present but not attached, -1 = none */
+	int muNoTty, muSysdev, muOpened, muLeaving;
+	unsigned muTtyFlags;	/* t_flags of its tty */
+	int sysctlError;	/* sysctl_handle_int() fails with this */
+	int quietRead;		/* the value a read returned */
+	/* Lock depths now; writes made without all three locks held. */
+	int topoDepth, ttyDepth, spinDepth;
+	int unlockedWrites;
 };
 extern struct auxShimState auxShim;
 
@@ -49,5 +62,8 @@ void auxShimReset(void);
 
 /* The module's event handler, as DECLARE_MODULE registered it. */
 int auxShimEvent(int what);
+
+/* hw.rpibtaux.quiet: write value if write, else read; the handler's result. */
+int auxShimQuiet(int write, int value);
 
 #endif /* AUXSHIMAPI_H */

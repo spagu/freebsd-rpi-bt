@@ -15,6 +15,11 @@ In
 rpibtaux_load="YES"
 hw.rpibtaux.mode="1"
 .Ed
+.Pp
+At run time, with the tty closed:
+.Bd -literal -offset indent
+sysctl hw.rpibtaux.quiet=1
+.Ed
 .Sh DESCRIPTION
 On a Raspberry Pi Zero 2 W or Pi 4 whose radio is moved to the mini UART
 .Pq Pa dts/rpibt-miniuart.dtso ,
@@ -64,10 +69,54 @@ pointing at it
 Otherwise it writes nothing.
 Loaded with
 .Xr kldload 8
-after boot it does nothing at all.
+after boot the load event does nothing.
 .Pp
 The registers are mapped, read, written and unmapped within the load event.
 Unloading the module releases nothing and restores nothing.
+.Pp
+Closing the tty leaves the receiver on:
+.Li uart_mu
+writes the control register only when the line is set up, and keeps the
+receive interrupt enabled from attach.
+A radio without power may then hold the RX line low, and the mini UART
+turns that into a stream of 0x00 characters, one interrupt each, which
+.Xr uart 4
+throws away while the tty is closed.
+Writing 1 to
+.Va hw.rpibtaux.quiet
+turns the receiver off and empties the receive FIFO again, at any time
+after boot.
+.Xr rpibt 8
+does so before it powers the radio off when
+.Va rpibt_rx_quiet
+is set.
+The write goes through the registers of the attached
+.Xr uart 4
+unit of class
+.Qq aux-uart ,
+under its tty lock and its hardware lock, and is refused unless that unit
+exists, is not the console or another system device, and its tty is
+closed and not being opened or closed.
+The next open turns the receiver back on.
+.Sh SYSCTL VARIABLES
+.Bl -tag -width ".Va hw.rpibtaux.quiet"
+.It Va hw.rpibtaux.quiet
+Reads 0.
+Writing 0 does nothing; writing 1 turns the receiver of the closed mini
+UART off and empties its receive FIFO.
+Errors:
+.Bl -tag -width Er -compact
+.It Bq Er EINVAL
+a value other than 0 or 1;
+.It Bq Er ENXIO
+no attached
+.Li uart_mu
+unit;
+.It Bq Er EBUSY
+the unit is a system device, or its tty is open, opening, closing or
+gone.
+.El
+.El
 .Sh LOADER TUNABLES
 .Bl -tag -width ".Va hw.rpibtaux.mode"
 .It Va hw.rpibtaux.mode
@@ -93,6 +142,13 @@ One line at load:
 .Bd -literal -offset indent
 rpibtaux: verdict=quiet mode=1 irq=0x1/0x0 enables=0x1/0x1 ier=0x0
     cntl=0x3/0x2 stat=0x80301/0x300 baud=0 rate=31250000
+.Ed
+.Pp
+And at each accepted write of
+.Va hw.rpibtaux.quiet ,
+the control register before and after:
+.Bd -literal -offset indent
+rpibtaux: quiet cntl=0x3/0x2
 .Ed
 .Pp
 Pairs are the value before and after the module's writes.
@@ -122,7 +178,8 @@ mean the module wrote them.
 .Xr uart 4 ,
 .Xr loader.conf 5 ,
 .Xr rpibt 8 ,
-.Xr rpibtfw 8
+.Xr rpibtfw 8 ,
+.Xr sysctl 8
 .Pp
 .Pa docs/hardware.md ,
 section 5, and
@@ -134,6 +191,10 @@ on a board, not loaded on one.
 Whether it lets a Zero 2 W boot with the radio on the mini UART is the
 question it exists to answer.
 .Pp
-After boot the module has no effect: if the radio holds the RX line low
-while it is powered off and the tty has been opened once, the receiver
-is on again.
+The receiver can be turned off only while the tty is closed.
+Whether a radio without power holds the RX line low, and so whether
+.Va hw.rpibtaux.quiet
+is needed at all, has not been measured.
+The write reaches the mini UART through the layout of
+.Vt struct uart_softc
+in the kernel the module is built against.

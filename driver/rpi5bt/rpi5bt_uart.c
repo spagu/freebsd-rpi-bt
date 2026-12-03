@@ -32,7 +32,8 @@
  * The driver is named uart_driver_name, so the device joins devclass
  * uart and gets the next unit and the ttyuN/cuauN nodes; probe, attach
  * and detach are uart(4)'s own, with uart_ns8250_class, register shift
- * 2, width 4 and a 96 MHz clock.  Before uart_bus_probe() the MCR bits
+ * 2, width 4 and a 96 MHz clock (or its auto flow control copy with
+ * hw.rpi5bt.afe=1, rpi5bt_afe.c).  Before uart_bus_probe() the MCR bits
  * that make ns8250_probe() answer ENXIO (7 and 5) are cleared, with
  * one store and only when one of them is set.
  *
@@ -202,7 +203,7 @@ rpi5btUartProbe(device_t dev)
 	if (error != 0)
 		return (error);
 	sc = device_get_softc(dev);
-	sc->sc_class = &uart_ns8250_class;
+	sc->sc_class = rpi5btAfeClassGet();
 	device_set_desc(dev, "Raspberry Pi 5 Bluetooth UART");
 	return (uart_bus_probe(dev, RPI5BT_UART_REGSHIFT, RPI5BT_UART_IOWIDTH,
 	    RPI5BT_UART_RCLK, 0, 0, 0));
@@ -224,8 +225,10 @@ static int
 rpi5btUartEvent(module_t mod, int what, void *arg)
 {
 
-	if (what == MOD_UNLOAD)
+	if (what == MOD_UNLOAD) {
 		rpi5btUartRemove();
+		rpi5btAfeUnload();
+	}
 	return (0);
 }
 

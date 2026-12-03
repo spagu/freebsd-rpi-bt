@@ -73,7 +73,7 @@ Lost: back-pressure. The radio is told "send" for the whole run; the host cannot
 | Is flow control possible? | Hardware: no, in GENERIC. Radio's CTS held low by a GPIO: yes, without back-pressure |
 | What is the radio's practical ceiling? | 115200 safe; above that unmeasured; 1500000 is exact on a 48 MHz clock; whether 43430A0/A1 take more than 2000000 is **[U]** ([chip.md](chip.md) section 3 step 13) |
 | Can a loadable module set `rclk`? | Yes, but not needed: `sc_bas.rclk` is a field of the public softc, read by `uart_pl011_param` under `sc_hwmtx` at every call (`uart_dev_pl011.c:241-245,512-514`) **[F]**. The overlay already does it ([R], section 5a) and route B needs a `config.txt` change anyway, so a module adds nothing |
-| Can a loadable module add RTS/CTS? | No, not soundly (section 3b). FreeBSD report |
+| Can a loadable module add RTS/CTS? | On the PL011: no, not soundly (section 3b). FreeBSD report. On the Pi 5's `uarta`, which `rpi5bt` attaches itself, the module owns the uart(4) class and sets the auto flow control bit in ns8250's cached MCR, which `setsig` keeps (`hw.rpi5bt.afe`, [pi5.md](pi5.md) section 4; compiled only, the bit position **[U]**) |
 
 ## 5. Procedure: to run the radio above 115200 on the Zero 2 W
 

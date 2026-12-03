@@ -99,6 +99,24 @@ enum auxMuVerdict {
 	auxMuEnableQuiet	/* enable bit set if needed, then quiet */
 };
 
+/* What a write of the hw.rpibtaux.quiet sysctl does, and why. */
+enum auxMuQuietVerdict {
+	auxMuQuietNone,		/* 0 written: nothing to do */
+	auxMuQuietBadValue,	/* neither 0 nor 1: EINVAL */
+	auxMuQuietNoUnit,	/* no attached uart_mu unit: ENXIO */
+	auxMuQuietSysdev,	/* the unit is the console or a debug port */
+	auxMuQuietBusy,		/* its tty is open, opening, closing or gone */
+	auxMuQuietGo		/* receiver off, RX FIFO cleared */
+};
+
+/* Facts of one quiet request, gathered under the tty lock. */
+struct auxMuQuietFacts {
+	int value;		/* the value written */
+	int unitFound;		/* an attached uart(4) unit of class aux-uart */
+	int sysdev;		/* it is a system device (console, debug port) */
+	int ttyBusy;		/* its tty is not closed and settled */
+};
+
 /* Facts the module gathers before it touches anything. */
 struct auxMuFacts {
 	int mode;		/* hw.rpibtaux.mode */
@@ -124,6 +142,12 @@ int auxMuVerdictWrites(enum auxMuVerdict v);
 
 /* One word for the log line. */
 const char *auxMuVerdictText(enum auxMuVerdict v);
+
+/* The verdict of a quiet request; see enum auxMuQuietVerdict. */
+enum auxMuQuietVerdict auxMuQuietDecide(const struct auxMuQuietFacts *f);
+
+/* The sysctl's return value for a verdict: 0, EINVAL, ENXIO or EBUSY. */
+int auxMuQuietErrno(enum auxMuQuietVerdict v);
 
 /* AUX_ENABLES with the mini UART bit set, SPI bits kept, reserved zero. */
 uint32_t auxMuEnablesWith(uint32_t enables);
