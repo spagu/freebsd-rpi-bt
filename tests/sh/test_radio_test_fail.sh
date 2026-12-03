@@ -92,6 +92,11 @@ expectStatus "node left" 1 "$rc"
 reset; : > "$WORK/keeppid"
 run -s attach
 expectIn "pid file left: named in the log" "$RLOG" "left behind: pid-file"
+reset; : > "$WORK/ignoreterm"; : > "$WORK/fastsleep"
+run -s attach
+expectIn "rpibtattach ignores SIGTERM: named in the log" "$RLOG" "alive after 10 s"
+expectIn "rpibtattach ignores SIGTERM: failure" "$OUT" "result=FAILED:attach-stop"
+[ ! -r "$PIDF" ] || kill -KILL "$(cat "$PIDF")" 2>/dev/null
 reset; : > "$WORK/loaded"; : > "$WORK/fail.kldunload"
 run -s attach
 expectIn "module left: named in the log" "$RLOG" "kldunload ng_h4"

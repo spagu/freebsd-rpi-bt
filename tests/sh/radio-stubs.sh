@@ -10,7 +10,11 @@
 #   signal.<c>         send the signal named in the file to the script's shell
 #   out.<c>.<n>, out.<c>   what the stub prints (first match)
 #   keepnode, keeppid  rpibtattach's teardown leaves the node / pid file
+#   ignoreterm         the rpibtattach daemon ignores SIGTERM
+#   fastsleep          "sleep 1" returns after 0.01 s
 #   console            what sysctl -n kern.console prints
+# With SHCOVER_DIR set radio-test.sh runs under bash --posix -x and its trace
+# goes to that directory (tests/shcover.sh reads it).
 
 BIN=$WORK/bin
 LOG=$WORK/log
@@ -18,11 +22,24 @@ RLOG=$WORK/radio.log
 PIDF=$WORK/rpibt.pid
 mkdir -p "$WORK/tmp"
 
-toolbox "$BIN" sed head tail cat rm touch sleep dirname tr grep mktemp date uname
+toolbox "$BIN" sed head tail cat rm touch dirname tr grep mktemp date uname
+REALSLEEP=$(command -v sleep)
+cat > "$BIN/sleep" <<SLEEP
+#!/bin/sh
+[ "\$*" != 1 ] || [ ! -e "$WORK/fastsleep" ] || exec $REALSLEEP 0.01
+exec $REALSLEEP "\$@"
+SLEEP
+chmod +x "$BIN/sleep"
+if [ -n "${SHCOVER_DIR:-}" ]; then
+	toolbox "$BIN" bash
+	mkdir -p "$SHCOVER_DIR"
+fi
+runCount=0
 
 cat > "$BIN/attachd" <<DAEMON
 #!/bin/sh
-trap 'echo "rpibtattach: SIGTERM" >> "$LOG"; [ -e "$WORK/keeppid" ] || rm -f "\$1"; [ -e "$WORK/keepnode" ] || rm -f "$WORK/node"; exit 0' TERM
+[ ! -e "$WORK/ignoreterm" ] || trap '' TERM
+[ -e "$WORK/ignoreterm" ] || trap 'echo "rpibtattach: SIGTERM" >> "$LOG"; [ -e "$WORK/keeppid" ] || rm -f "\$1"; [ -e "$WORK/keepnode" ] || rm -f "$WORK/node"; exit 0' TERM
 : > "$WORK/ready"
 while :; do sleep 0.1; done
 DAEMON
@@ -113,7 +130,8 @@ done
 reset() {
 	[ ! -r "$PIDF" ] || kill "$(cat "$PIDF")" 2>/dev/null
 	rm -f "$WORK"/fail.* "$WORK"/failonce.* "$WORK"/hang.* "$WORK"/signal.* \
-	    "$WORK"/out.* "$WORK"/n.* "$WORK"/keep* "$WORK"/console "$WORK"/node \
+	    "$WORK"/out.* "$WORK"/n.* "$WORK"/keep* "$WORK"/ignoreterm "$WORK"/fastsleep \
+	    "$WORK"/console "$WORK"/node \
 	    "$WORK"/loaded "$WORK"/ready "$PIDF" "$RLOG" "$WORK/env.sh"
 	: > "$WORK/env.sh"
 	: > "$LOG"
@@ -122,14 +140,29 @@ reset() {
 # setenv NAME value: an RPIBT_ variable for the next runs (until reset).
 setenv() { printf "export RPIBT_%s='%s'\n" "$1" "$2" >> "$WORK/env.sh"; }
 
+# runScript script args...: that copy of radio-test.sh with the stubs, the
+# variables of env.sh and nothing else; sets rc and OUT.  With SHCOVER_DIR
+# set it runs under bash --posix -x with the trace in that directory.
+runScript() {
+	_script=$1
+	shift
+	OUT=$WORK/out
+	runCount=$((runCount + 1))
+	_sh="/bin/sh"
+	if [ -n "${SHCOVER_DIR:-}" ]; then
+		_sh="bash --posix -x"
+		export SHCOVER_TRACE="$SHCOVER_DIR/trace.$$.$runCount"
+	fi
+	/bin/sh -c "export PATH=$BIN TMPDIR=$WORK/tmp; . $WORK/env.sh; [ -z \"\${SHCOVER_TRACE:-}\" ] || { exec 9>> \"\$SHCOVER_TRACE\"; BASH_XTRACEFD=9; PS4='@@\${BASH_SOURCE[0]}:\${LINENO}@@ '; export BASH_XTRACEFD PS4; }; exec $_sh $_script \"\$@\"" x \
+	    "$@" > "$OUT" 2>&1 < /dev/null
+	rc=$?
+}
+
 # run args...: radio-test.sh with the stubs; sets rc and OUT; $LOG, $RLOG.
 run() {
 	setenv PIDFILE "$PIDF"
 	setenv BINDIR "$BIN"
 	: > "$LOG"
-	OUT=$WORK/out
-	/bin/sh -c "export PATH=$BIN TMPDIR=$WORK/tmp; . $WORK/env.sh; exec /bin/sh $REPO/tools/radio-test.sh \"\$@\"" x \
-	    -l "$RLOG" "$@" > "$OUT" 2>&1 < /dev/null
-	rc=$?
+	runScript "$REPO/tools/radio-test.sh" -l "$RLOG" "$@"
 	[ ! -r "$PIDF" ] || kill "$(cat "$PIDF")" 2>/dev/null
 }

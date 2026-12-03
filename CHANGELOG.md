@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `make coverage` counts line coverage of `tools/radio-test.sh` and `tools/radio-test-lib.sh` too (`tests/sh/radio-stubs.sh` runs the script under `bash --posix -x` when `SHCOVER_DIR` is set): 100% of both. Four new checks reach the lines that were not run: the program directory without `RPIBT_BINDIR` (beside the script, else `/usr/local/sbin`) and an `rpibtattach` that is still alive 10 s after SIGTERM. Host only.
+
 - **`tools/stack-test.sh -I` on the Zero 2 W and the first inquiry** (radio on the mini UART, stack started at boot; measured, [docs/testing.md](docs/testing.md) section 2g). Two runs, 8 of 8 checks each: `read_bd_addr` 10 of 10 with a stable address, 10 of 10 stop and start cycles with the node gone after each stop and `read_bd_addr` answering after each start, error counters 0, and `hccontrol inquiry` finds two devices nearby. About 419 thousand `uart1` interrupts per start, as before.
 
 - **Ten patch loads on the Zero 2 W with `tools/fw-test.sh`** (radio on the mini UART, `/dev/cuau1`, 115200 bit/s; measured, [docs/testing.md](docs/testing.md) section 2f). `fw-test.sh` takes `-r rtsPin` (or `RPIBT_RTS_PIN`, `RPIBT_RTS_GPIO_DEVICE`) and passes the pin to every `rpibtpower` call; without it the radio on this route does not answer. `sh fw-test.sh -n 10 -d /dev/cuau1 -r 31`: probe 10 of 10, patch 10 of 10 (`BCM43430A1.hcd`, 121 records, 3272 to 3273 ms), the same version, file and address in 10 of 10 cycles. The `-q` keys of `rpibtprobe` and `rpibtfw` are the ones the scripts read.

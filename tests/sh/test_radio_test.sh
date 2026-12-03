@@ -143,10 +143,21 @@ for lib in bt-test-lib.sh radio-test-lib.sh; do
 	mkdir -p "$WORK/lone.$lib"
 	cp "$REPO/tools/radio-test.sh" "$REPO/tools/bt-test-lib.sh" "$REPO/tools/radio-test-lib.sh" "$WORK/lone.$lib/"
 	rm "$WORK/lone.$lib/$lib"
-	/bin/sh -c "PATH=$BIN; exec /bin/sh $WORK/lone.$lib/radio-test.sh" > "$WORK/out" 2>&1 < /dev/null
-	expectStatus "$lib missing" 2 "$?"
-	expectIn "$lib missing says so" "$WORK/out" "$lib not found"
+	runScript "$WORK/lone.$lib/radio-test.sh"
+	expectStatus "$lib missing" 2 "$rc"
+	expectIn "$lib missing says so" "$OUT" "$lib not found"
 done
+
+# Without RPIBT_BINDIR: the programs beside the script, else /usr/local/sbin.
+mkdir -p "$WORK/beside"
+cp "$REPO/tools/radio-test.sh" "$REPO/tools/bt-test-lib.sh" "$REPO/tools/radio-test-lib.sh" "$WORK/beside/"
+reset; setenv PIDFILE "$PIDF"
+runScript "$WORK/beside/radio-test.sh" -s power -l "$RLOG"
+expectIn "no bindir, none beside: /usr/local/sbin" "$OUT" "bindir=/usr/local/sbin "
+cp "$BIN/rpibtprobe" "$WORK/beside/"
+reset; setenv PIDFILE "$PIDF"
+runScript "$WORK/beside/radio-test.sh" -s power -l "$RLOG"
+expectIn "no bindir, programs beside: the script's directory" "$OUT" "bindir=$WORK/beside "
 
 reset
 sleep 30 & alive=$!
