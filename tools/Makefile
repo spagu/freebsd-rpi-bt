@@ -2,7 +2,7 @@
 #
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
-# The four programs, built from tools/*.c, lib/*.c, driver/h4frame.c and
+# The five programs, built from tools/*.c, lib/*.c, driver/h4frame.c and
 # driver/auxmu.c.
 # BSD make, FreeBSD cc.  Targets: all, clean, install.
 #   make install [DESTDIR=/stage] [PREFIX=/usr/local]   -> ${PREFIX}/sbin
@@ -20,7 +20,7 @@ INCS=		-I${.CURDIR}/../lib -I${.CURDIR}/../driver
 LIBDIR=		${.CURDIR}/../lib
 DRVDIR=		${.CURDIR}/../driver
 
-PROGS=		rpibtprobe rpibtfw rpibtpower rpibtattach
+PROGS=		rpibtprobe rpibtfw rpibtpower rpibtattach rpibtatt
 
 # What each program really needs.
 COMMON=		bthci.c btuart.c btuartline.c btuartutil.c h4frame.c
@@ -30,21 +30,26 @@ FW_SRCS=	rpibtfw.c auxmu.c btaddr.c btboard.c btbringup.c btbringuptail.c \
 		btplan.c hcd.c ${COMMON}
 POWER_SRCS=	rpibtpower.c
 ATTACH_SRCS=	rpibtattach.c rpibtlink.c ${COMMON}
+ATT_SRCS=	rpibtatt.c btaddr.c btatt.c
 
 PROBE_OBJS=	${PROBE_SRCS:.c=.o}
 FW_OBJS=	${FW_SRCS:.c=.o}
 POWER_OBJS=	${POWER_SRCS:.c=.o}
 ATTACH_OBJS=	${ATTACH_SRCS:.c=.o}
-ALL_OBJS=	${PROBE_OBJS} ${FW_OBJS} ${POWER_OBJS} ${ATTACH_OBJS}
+ATT_OBJS=	${ATT_SRCS:.c=.o}
+ALL_OBJS=	${PROBE_OBJS} ${FW_OBJS} ${POWER_OBJS} ${ATTACH_OBJS} \
+		${ATT_OBJS}
 
 LIB_SRCS=	bthci.c btaddr.c btboard.c btuart.c btuartline.c btuartutil.c \
-		btbringup.c btbringuptail.c btpatchfile.c btplan.c hcd.c
-TOOL_SRCS=	rpibtprobe.c rpibtfw.c rpibtpower.c rpibtattach.c rpibtlink.c
+		btbringup.c btbringuptail.c btpatchfile.c btplan.c hcd.c btatt.c
+TOOL_SRCS=	rpibtprobe.c rpibtfw.c rpibtpower.c rpibtattach.c rpibtlink.c \
+		rpibtatt.c
 
 HDRS=		${LIBDIR}/bthci.h ${LIBDIR}/btaddr.h ${LIBDIR}/btboard.h \
 		${LIBDIR}/btuart.h \
 		${LIBDIR}/btuartint.h ${LIBDIR}/btbringup.h \
 		${LIBDIR}/btbringupint.h ${LIBDIR}/btplan.h ${LIBDIR}/hcd.h \
+		${LIBDIR}/btatt.h \
 		${DRVDIR}/auxmu.h ${DRVDIR}/h4frame.h ${DRVDIR}/ng_h4.h \
 		${.CURDIR}/rpibtlink.h
 COMPILE=	${CC} ${CFLAGS} ${WARNS} ${INCS} -c
@@ -78,6 +83,9 @@ rpibtpower: ${POWER_OBJS}
 
 rpibtattach: ${ATTACH_OBJS}
 	${CC} ${LDFLAGS} -o ${.TARGET} ${ATTACH_OBJS} -lnetgraph -lutil
+
+rpibtatt: ${ATT_OBJS}
+	${CC} ${LDFLAGS} -o ${.TARGET} ${ATT_OBJS}
 
 install: all
 	${INSTALL} -d ${DESTDIR}${BINDIR}

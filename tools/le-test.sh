@@ -9,8 +9,10 @@
 # Controller reads, le_enable, a scan, the neighbour cache, advertising on
 # and off, and with -a a connection to a Low Energy device, the connection
 # list and the disconnect.  Without -a the connection steps are skipped
-# (key skipped=connect).  The ATT exchange over an L2CAP socket needs a
-# program that is not in this repository and is not scripted.  The stack is
+# (key skipped=connect).  With -a and rpibtatt(8) on PATH, a last step opens
+# the ATT channel over an L2CAP socket (the stack makes its own link), does
+# the Exchange MTU and reads the Device Name (check attExchange, keys attMtu
+# and attName); without rpibtatt the step is left out.  The stack is
 # left running or stopped as it was found; advertising is switched off and
 # an open connection is dropped at exit, INT, TERM, HUP.  Never edits config.txt
 # or any boot file.  Addresses are masked in the output unless -A.
@@ -107,5 +109,21 @@ if [ -n "$leAddr" ]; then
 	fi
 else
 	btKey skipped connect
+fi
+
+# attStep: rpibtatt -q -n to the peer; one check, the MTU in use and
+# whether the name was read (ok or error) as keys.
+attStep() {
+	attOut=$(rpibtatt -q -n -a "$leAddr" -t "$addrType" 2>&1)
+	attRc=$?
+	if [ "$attRc" = 0 ]; then good=1; else good=0; fi
+	btCheck attExchange "$good" 1 \
+	    "rpibtatt exit $attRc: $(printf '%s\n' "$attOut" | grep -v '=' | head -n 1)"
+	btKey attMtu "$(btKv attMtu "$attOut")"
+	btKey attName "$(btKv name "$attOut")"
+}
+
+if [ -n "$leAddr" ] && command -v rpibtatt > /dev/null 2>&1; then
+	attStep
 fi
 btSummary

@@ -1,0 +1,152 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPIBTATT 8
+.Os
+.Sh NAME
+.Nm rpibtatt
+.Nd exchange the ATT MTU with a Bluetooth Low Energy device
+.Sh SYNOPSIS
+.Nm
+.Fl a Ar address
+.Op Fl t Cm public | random
+.Op Fl m Ar mtu
+.Op Fl n
+.Op Fl w Ar seconds
+.Op Fl q
+.Sh DESCRIPTION
+The
+.Nm
+utility opens the Attribute Protocol (ATT) channel, L2CAP channel 4, to the
+Low Energy device
+.Ar address
+through an L2CAP socket of the
+.Xr ng_btsocket 4
+layer, sends an ATT Exchange MTU Request and prints the answer.
+With
+.Fl n
+it then reads the GAP Device Name with a Read By Type Request for the
+characteristic type 0x2a00 over the handles 0x0001 to 0xffff.
+.Pp
+If no Low Energy link to the device exists, the stack creates one with its
+fixed connection parameters when the socket connects, and drops it 5 seconds
+after the socket is closed.
+An open link to the same address is used instead; whether one made with
+.Ql hccontrol le_connect
+is usable has not been checked.
+.Pp
+Output:
+.Bd -literal -offset indent
+peer:       xx:xx:xx:xx:xx:xx public
+channel:    ATT (CID 4) open
+mtu:        client 23, server 247, in use 23
+name:       handle 0x0003, "..."
+.Ed
+.Pp
+An ATT Error Response is printed with the name of its error code and the
+handle in error, for example
+.Ql mtu:        error Request Not Supported (0x06), handle 0x0000 ;
+after an Error Response to the Exchange MTU the ATT_MTU stays 23 and the
+name is still read.
+In the name, control characters are shown as
+.Ql \&? ;
+a name longer than the ATT_MTU less 4 octets arrives cut short.
+.Pp
+While a request waits, PDUs the device sends of its own accord are handled:
+an indication is confirmed, a request is answered with the error Request Not
+Supported (this side has no attribute server), notifications and commands
+are skipped.
+Their number is printed on an
+.Ql other:
+line.
+.Pp
+The options are:
+.Bl -tag -width ".Fl w Ar seconds"
+.It Fl a Ar address
+The device address, as
+.Ql b8:27:eb:12:34:56 .
+Required.
+.It Fl t Cm public | random
+The type of the device address.
+The default is
+.Cm public .
+.It Fl m Ar mtu
+The receive MTU offered in the Exchange MTU Request, 23 to 672 (the largest
+packet the socket accepts).
+The default is 23.
+.It Fl n
+Also read the Device Name.
+.It Fl w Ar seconds
+How long to wait for each answer, 1 to 600.
+The default is 30, the ATT transaction timeout.
+The connection itself is bounded by the stack, not by this option.
+.It Fl q
+Print
+.Ar key Ns = Ns Ar value
+lines instead of the prose above:
+.Li connect
+.Pq Li ok No or Li failed ,
+.Li mtu
+.Pq Li ok No or Li error ,
+.Li clientMtu ,
+.Li serverMtu ,
+.Li attMtu
+(the ATT_MTU in use),
+.Li mtuError
+and
+.Li mtuErrorHandle
+after an Error Response; with
+.Fl n
+also
+.Li name
+.Pq Li ok No or Li error ,
+.Li nameHandle
+and
+.Li deviceName ,
+or
+.Li nameError
+and
+.Li nameErrorHandle ;
+last
+.Li otherPdus .
+Reasons for a failure go to standard error, as without
+.Fl q .
+.El
+.Sh EXIT STATUS
+The
+.Nm
+utility exits 0 when every request got an answer, an ATT Error Response
+included.
+Otherwise it exits with
+.Dv EX_USAGE
+for a bad argument,
+.Dv EX_OSERR
+when the socket cannot be created (the
+.Xr ng_btsocket 4
+module is not loaded),
+.Dv EX_UNAVAILABLE
+when the connection fails, no answer arrives in time or the channel closes,
+.Dv EX_IOERR
+when sending or receiving fails,
+.Dv EX_PROTOCOL
+for a malformed or unexpected PDU.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+hccontrol -n ubt0hci le_enable enable
+rpibtatt -a b8:27:eb:12:34:56 -t random -m 247 -n
+.Ed
+.Sh SEE ALSO
+.Xr ng_btsocket 4 ,
+.Xr ng_l2cap 4 ,
+.Xr hccontrol 8 ,
+.Xr rpibt 8
+.Sh STANDARDS
+Bluetooth Core Specification, Volume 3, Part F (Attribute Protocol) and
+Part C (Generic Access Profile, Device Name characteristic).
+.Sh BUGS
+Run only against a scripted peer on a Linux host; not built on FreeBSD and
+not run against a radio.
+There is no attribute server, no pairing and no encryption: a device that
+requires an encrypted link for its name answers with an Error Response.

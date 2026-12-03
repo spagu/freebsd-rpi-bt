@@ -27,11 +27,12 @@ opt_*.h
 /driver/rpibtaux/arm
 /driver/rpibtaux/x86
 
-# The four programs built in tools/
+# The five programs built in tools/
 /tools/rpibtprobe
 /tools/rpibtfw
 /tools/rpibtpower
 /tools/rpibtattach
+/tools/rpibtatt
 tools/*.o
 
 # Host test output
