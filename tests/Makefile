@@ -17,6 +17,7 @@
 #   test_btpatchfile     lib/btpatchfile.c
 #   test_btboard         lib/btboard.c (serial text, tty unit, baud clock)
 #   test_tools           tools/rpibtfw.c, tools/rpibtprobe.c (-q, -S auto, speed refusal)
+#   test_pl011regs       driver/pl011regs.c (PL011 register snapshot decoder)
 #
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
 # inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).
@@ -42,6 +43,7 @@ LDLIBS =		-lgcov -lpthread
 
 # Objects of the code under test, built once with coverage.
 PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o
+PL011 =		$(B)/pl011regs.o
 BOARD =		$(B)/btboard.o
 TOOLS =		$(B)/rpibtfw.o $(B)/rpibtprobe.o
 TTY =		$(B)/btuart.o $(B)/btuartline.o $(B)/btuartutil.o
@@ -54,7 +56,7 @@ ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
 		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
 		$(B)/test_btbringup_real $(B)/test_btpatchfile \
-		$(B)/test_btboard $(B)/test_tools
+		$(B)/test_btboard $(B)/test_tools $(B)/test_pl011regs
 
 HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
 
@@ -67,7 +69,7 @@ test: $(ALL)
 	@if [ -f run-stub-tests.sh ]; then sh run-stub-tests.sh || exit 1; fi
 
 coverage: test
-	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan
+	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan pl011regs
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
 	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
 
@@ -78,6 +80,9 @@ clean:
 $(B)/h4frame.o: $(DRIVER)/h4frame.c $(DRIVER)/h4frame.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/h4frame.o $(DRIVER)/h4frame.c
+$(B)/pl011regs.o: $(DRIVER)/pl011regs.c $(DRIVER)/pl011regs.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/pl011regs.o $(DRIVER)/pl011regs.c
 $(B)/bthci.o: $(LIB)/bthci.c $(LIB)/bthci.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/bthci.o $(LIB)/bthci.c
@@ -138,6 +143,9 @@ $(B)/test_h4frame: test_h4frame.c testlib.h $(B)/h4frame.o
 $(B)/test_h4frame_rules: test_h4frame_rules.c testlib.h $(B)/h4frame.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_h4frame_rules test_h4frame_rules.c $(B)/h4frame.o $(LDLIBS)
+$(B)/test_pl011regs: test_pl011regs.c testlib.h $(PL011)
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_pl011regs test_pl011regs.c $(PL011) $(LDLIBS)
 $(B)/test_bthci: test_bthci.c testlib.h $(B)/bthci.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_bthci test_bthci.c $(B)/bthci.o $(LDLIBS)

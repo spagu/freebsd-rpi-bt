@@ -92,6 +92,19 @@ buildNode() {
 buildNode
 runTest node
 
+# --- rpibtuart diagnostic module against its kernel shim ------------------
+buildUart() {
+	d=uart
+	compile $d "$root/driver/rpibtuart.c" -D_KERNEL -I"$stub/uartkern" \
+	    -I"$root/driver" -Wno-unused-parameter
+	compile $d "$root/driver/pl011regs.c" -I"$root/driver"
+	compile $d "$stub/uart_test.c" -I"$stub"
+	$CC $CFLAGS -o "$build/$d/test" "$build/$d"/*.o || exit 1
+}
+
+buildUart
+runTest uart
+
 # --- coverage -------------------------------------------------------------
 # covLine DIR SRC: print "<file> <pct>%" and fail under the threshold.
 covLine() {
@@ -114,5 +127,6 @@ if [ "$mode" = coverage ]; then
 	for f in ng_h4 ng_h4_data ng_h4_msg; do
 		covLine node "$root/driver/$f.c"
 	done
+	covLine uart "$root/driver/rpibtuart.c"
 fi
 exit $status
