@@ -104,10 +104,20 @@ btErrText(int err)
 void
 btSleepMs(unsigned ms)
 {
-	struct timespec req, rem;
+	struct timespec end;
 
-	req.tv_sec = ms / 1000;
-	req.tv_nsec = (long)(ms % 1000) * 1000000L;
-	while (nanosleep(&req, &rem) < 0 && errno == EINTR)
-		req = rem;
+	/*
+	 * Sleep to an absolute deadline: restarting nanosleep() with the
+	 * remaining time loses up to a tick per signal on FreeBSD (measured:
+	 * 7 ms short on 150 ms with a 20 ms timer).
+	 */
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	end.tv_sec += ms / 1000;
+	end.tv_nsec += (long)(ms % 1000) * 1000000L;
+	if (end.tv_nsec >= 1000000000L) {
+		end.tv_sec++;
+		end.tv_nsec -= 1000000000L;
+	}
+	while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &end, NULL) == EINTR)
+		;
 }
