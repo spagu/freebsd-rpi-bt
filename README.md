@@ -1,11 +1,11 @@
 <h1 align="center">freebsd-rpi-bt</h1>
 
-<p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD, HCI over UART. <b>Code complete; not yet run against the real radio.</b></p>
+<p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD, HCI over UART. <b>Runs on the Pi Zero 2 W (mini UART route); Pi 4 and Pi 5 not run.</b></p>
 
 <p align="center">
   <img alt="FreeBSD 15.1 arm64" src="https://img.shields.io/badge/FreeBSD-15.1%20arm64-AB2B28?style=flat-square&labelColor=1f2328&logo=freebsd&logoColor=white">
   <img alt="Raspberry Pi 4 Model B, 5 Model B and Zero 2 W" src="https://img.shields.io/badge/Raspberry%20Pi-4%20B%20%C2%B7%205%20B%20%C2%B7%20Zero%202%20W-C51A4A?style=flat-square&labelColor=1f2328&logo=raspberrypi&logoColor=white">
-  <img alt="Status: code complete, radio not yet run" src="https://img.shields.io/badge/status-code%20complete%2C%20radio%20not%20yet%20run-9A6700?style=flat-square&labelColor=1f2328">
+  <img alt="Status: Zero 2 W runs, Pi 4 and Pi 5 not run" src="https://img.shields.io/badge/status-Zero%202%20W%20runs%2C%20Pi%204%20and%205%20not%20run-9A6700?style=flat-square&labelColor=1f2328">
   <img alt="Host tests: 100% line coverage per file" src="https://img.shields.io/badge/host%20tests-100%25%20line%20coverage-2DA44E?style=flat-square&labelColor=1f2328">
   <img alt="Licence BSD-2-Clause" src="https://img.shields.io/badge/licence-BSD--2--Clause-6E7781?style=flat-square&labelColor=1f2328">
 </p>
@@ -14,7 +14,7 @@
   <img alt="Four-panel comic: a red daemon and an AI assistant bring up Bluetooth over UART on a Pi 4, a Pi 5 and a Pi Zero 2 W, chase a framing error at high speed and a radio that does not answer HCI Reset, and end with all three boards reporting success" src="docs/images/three-boards-comic.jpg" width="820">
 </p>
 
-<p align="center"><sub>The goal, not the state: AI-assisted work in progress, nothing has run on a board yet.</sub></p>
+<p align="center"><sub>The goal, not the state: AI-assisted work in progress; the Zero 2 W runs, the Pi 4 and Pi 5 do not yet.</sub></p>
 
 The Wi-Fi chip on the Raspberry Pi 4 Model B, Pi 5 Model B and Pi Zero 2 W has a Bluetooth radio in the same package, on a UART. FreeBSD 15.1 has the upper Bluetooth layers (`ng_hci(4)` and above) but no HCI transport over a UART, no loader for the radio's patch file and no control of its power line. This repository adds them as a loadable module for stock GENERIC and four small programs: no kernel rebuild.
 
@@ -24,23 +24,23 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 ## State
 
-What works, on the host and on a board against a **simulated** radio (Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7): the module `ng_h4` loads and unloads, `rpibtprobe` decodes the four HCI answers, `rpibtfw` sends all 174 records of the patch file, `rpibtattach` builds the graph, `service bluetooth onestart ubt8` builds the stack unchanged, `hccontrol -n ubt8hci read_bd_addr` answers 10 of 10, 10 of 10 full load-to-unload cycles leave no node behind, `rc.d/rpibt` starts and stops. Host tests: `make test` passes, 100% of the lines of every source file.
+**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts and stops the stack, and `hccontrol` reads the address and version. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
 
-What has **not** run: anything against the real radio. Not done: the `config.txt` change that frees the radio's UART, the power line, the first HCI exchange with the chip, the patch load on the chip, an inquiry, `l2ping`, pairing, Low Energy, coexistence with Wi-Fi, any run on a Pi 4. The full list: [docs/testing.md](docs/testing.md).
+**Not run:** the radio on a Pi 4, inquiry, `l2ping`, pairing, Low Energy, coexistence with Wi-Fi and start at boot. The full list: [docs/testing.md](docs/testing.md) section 3.
 
 ## Boards
 
 | Board | Chip | Builds | Status |
 | --- | --- | --- | --- |
-| Pi Zero 2 W | 43430 family | yes | the kernel path ran against a simulated radio; the real radio is in reset and its UART is the system console until `config.txt` is changed ([docs/hardware.md](docs/hardware.md)) |
-| Pi 4 Model B | CYW43455 | not tried | not run; power line on the firmware expander is implemented (`-H -I`), untested |
+| Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded at the loader): [docs/testing.md](docs/testing.md) section 2e |
+| Pi 4 Model B | CYW43455 | yes | installed, `ng_h4` loads, the power line works; the radio is not run |
 | Pi 5 Model B | CYW43455 | yes | cannot reach the radio: FreeBSD 15.1 has no driver for its UART or its power-line GPIO |
 
 The Wi-Fi radio of the same chips is driven by `cywfm`, a separate module in a separate repository.
 
 ## Quick start
 
-**Untested on the real radio.** On a FreeBSD 15.1 arm64 board with `/usr/src/sys`:
+On a FreeBSD 15.1 arm64 board with `/usr/src/sys`:
 
 ```sh
 make                      # help
@@ -48,10 +48,20 @@ make module tools         # ng_h4.ko and the four programs
 make install              # as root: module, programs, rc script, patch files, man pages
 ```
 
-`/etc/rc.conf` for the Zero 2 W (the defaults name `/dev/cuau0` and pin 42 on `/dev/gpioc0`):
+The radio's UART must first be freed from the console: [docs/hardware.md](docs/hardware.md) section 5. For the Zero 2 W the route that ran is the mini UART: `dtoverlay=rpibt-miniuart` and `core_freq=250` in `config.txt`, built from [dts/rpibt-miniuart.dtso](dts/rpibt-miniuart.dtso), then `/etc/rc.conf`:
 
 ```sh
 rpibt_enable="YES"
+rpibt_tty="/dev/cuau1"
+rpibt_rts_pin="31"
+rpibt_rx_quiet="YES"
+```
+
+and `/boot/loader.conf` ([rpibtaux(4)](man/rpibtaux.4); the run loaded the module at the loader prompt, these two lines are not yet run from the file):
+
+```sh
+rpibtaux_load="YES"
+hw.rpibtaux.mode="2"
 ```
 
 For the Pi 4 the power line is on the firmware expander:
@@ -63,7 +73,7 @@ rpibt_power_pin="0"
 rpibt_power_flags="-H -I"
 ```
 
-Then `service rpibt start`, `service rpibt status`, `hccontrol -n ubt8hci read_bd_addr`. Every variable: `man rpibt`. The radio's UART must first be freed from the console: [docs/hardware.md](docs/hardware.md) section 5.
+Then `service rpibt start`, `service rpibt status`, `hccontrol -n ubt8hci read_bd_addr`. Every variable: `man rpibt`.
 
 `rpibtfw` and `rc.d/rpibt` refuse a UART speed above 115200 while the PL011 has no baud clock ([docs/uart-speed.md](docs/uart-speed.md)). `rpibtfw -S auto` reads the board serial itself, and `-q` on `rpibtfw` and `rpibtprobe` prints `key=value` lines for scripts.
 
@@ -75,15 +85,15 @@ A monorepo.
 
 | Directory | Contents |
 | --- | --- |
-| `driver/` | module `ng_h4` and the pure H4 framer |
+| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer |
 | `lib/` | HCI, tty, patch loader code shared by the programs |
 | `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list`, `radio-test.sh` (on-board test, [docs/testing.md](docs/testing.md)) |
 | `rc.d/` | `rpibt`, the start script |
 | `firmware/` | the radios' patch files and their licence |
 | `tests/` | host tests, stub tests, shell tests |
-| `man/` | `ng_h4(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
+| `man/` | `ng_h4(4)`, `rpibtaux(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
 | `docs/` | background, findings, chip, hardware, uart-speed, plan, testing, coexistence |
-| `dts/` | `rpibt-uart-clock.dtso`, overlay giving the PL011 a baud clock; `rpibt-miniuart.dtso`, radio on the mini UART (stops the boot, [docs/testing.md](docs/testing.md) section 2b) |
+| `dts/` | `rpibt-uart-clock.dtso`, overlay giving the PL011 a baud clock; `rpibt-miniuart.dtso`, radio on the mini UART ([docs/testing.md](docs/testing.md) section 2e) |
 
 ## Documentation
 

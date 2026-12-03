@@ -118,4 +118,8 @@ hccontrol -n ubt8hci read_bd_addr
 .Sh BUGS
 The graph was built, used and torn down on a board against a simulated
 radio.
-It has not been run against the real radio.
+On a Zero 2 W with the radio on the mini UART it ran against the real radio,
+started by
+.Xr rpibt 8 ,
+six times.
+It has not been run on a Pi 4.

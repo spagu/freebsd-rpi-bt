@@ -251,5 +251,10 @@ rpibtfw -c -q -d /dev/cuau0 -s 921600
 .Sh BUGS
 The patch files are the vendor's binary files under their own licence; see
 .Pa firmware/README.md .
-The program loads a file on a pseudo-terminal that simulates the radio;
-it has not loaded one into the real radio.
+The program loaded a file on a pseudo-terminal that simulates the radio, and,
+through
+.Xr rpibt 8 ,
+into the real radio of a Zero 2 W on the mini UART: 121 records in 3272 to
+3278 ms, LMP subversion 0x2209 before and after, HCI revision 0x0000 before
+and 0x01fc after.
+It has not loaded one into a Pi 4's radio.

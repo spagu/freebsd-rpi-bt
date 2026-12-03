@@ -180,4 +180,11 @@ ngctl msg ubt8: reset_stat
 The module is complete as code and runs against a simulated radio
 (see
 .Pa docs/testing.md ) .
-It has not run against the real radio.
+On a Zero 2 W with the radio on the mini UART it has also run against the
+real radio, through
+.Xr rpibt 8 :
+.Dq hccontrol -n ubt8hci read_bd_addr
+and
+.Dq read_local_version_information
+answered, and six start and stop cycles left no node behind.
+It has not run on a Pi 4.

@@ -119,5 +119,10 @@ rpibtprobe -d /dev/cuau0 -v
 .Xr rpibtfw 8 ,
 .Xr rpibtpower 8
 .Sh BUGS
-Run against a simulated radio on a pseudo-terminal; not run against the
-real radio.
+Run against a simulated radio on a pseudo-terminal, and against the real radio
+of a Zero 2 W on the mini UART: reset ok, HCI version 7, LMP subversion 0x2209,
+company 0x000f, patch file
+.Pa BCM43430A1.hcd ,
+the default address.
+On that route it got no answer until RTS (pin 31) was held low.
+Not run on a Pi 4.
