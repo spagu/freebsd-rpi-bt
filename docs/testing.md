@@ -1,6 +1,6 @@
 # Testing: what is proven and what is not
 
-Three kinds of evidence exist: host tests (any POSIX host with a C compiler), a board run against a simulated radio, and nothing yet against the real radio. This document keeps them apart. Marks as in [background.md](background.md): **[R]** read or run on a board with the command named.
+Three kinds of evidence exist: host tests (any POSIX host with a C compiler), a board run against a simulated radio, and board runs against the real radio (so far the Zero 2 W on the mini UART route, section 2e). This document keeps them apart. Marks as in [background.md](background.md): **[R]** read or run on a board with the command named, **[F]** read in source, **[U]** unverified or inferred.
 
 ## 1. Host tests
 
@@ -90,9 +90,9 @@ Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7 GENERIC, with the owner's consent to change
 | Boot | **stops, 3 of 3 power-ons**: the last line is `armv8crypto0: CPU lacks AES instructions`; the stock boot continues there with `Timecounters tick every 1.000 msec`, `usbus0` and `mmcsd0`. No panic message, no network, the console takes no input |
 | Way back | an rc.d script armed by a marker file never ran (the boot does not reach rc); `config.txt` was restored on the SD card from another computer, then the stock boot came back with Wi-Fi in 50 s |
 
-Reading: the stop comes where the kernel starts taking interrupts, right after both changes. Which of the two causes it is not known **[U]**. Candidates: an interrupt storm on the shared AUX interrupt (irq 14), since `uart_mu` never sets the mini UART's enable bit in `AUX_ENABLES` (`0x7e215004`) and relies on the firmware for it; or `core_freq=250` (route B ran with the same core clock fixed by `enable_uart=1` and booted, which speaks against it).
+Reading: the stop comes where the kernel starts taking interrupts, right after both changes. Section 2e separates the two: the boot stops only when `uart_mu` attaches to the mini UART, and `core_freq=250` with the overlay alone boots.
 
-The FreeBSD loader's prompt is on the PL011 (the stock boot prints `Booting [/boot/kernel/kernel]` and `Using DTB provided by EFI` there), so the next try can be stopped at the loader with a listener started before power-on: `set hint.uart.1.disabled=1` tells the two candidates apart, and a boot that stops again can be undone without taking the card out.
+The FreeBSD loader's prompt is on the PL011 (the stock boot prints `Booting [/boot/kernel/kernel]` and `Using DTB provided by EFI` there), so a boot that stops can be stopped at the loader with a listener started before power-on and undone without taking the card out.
 
 Left on the board: `/boot/msdos/overlays/rpibt-miniuart.dtbo` (unused while no `dtoverlay=` line names it) and `/boot/msdos/config.txt.rpibt-mini` (the configuration above). `config.txt` is the stock file.
 
@@ -114,7 +114,7 @@ Two facts from the run are in [hardware.md](hardware.md) section 3.2: the off st
 
 Not run: `rpibtprobe`, `rpibtfw`, `rpibtattach`, `rc.d/rpibt`. With `disable-bt` the radio's PL011 is the console and pins 30 to 33 are inputs, so no byte can reach the radio. Freeing the UART needs a `config.txt` change and a reboot, and that is done on this board only while its serial console answers: the board has no other way in if Wi-Fi does not come back. The console adapter was not connected to the host during this run.
 
-## 2d. Next board session: why the PL011 sends nothing (not run)
+## 2d. Why the PL011 sends nothing (not run)
 
 Settles U12 and U13 of [uart-speed.md](uart-speed.md) section 6 with the diagnostic module `rpibtuart` (section 5c there). Needs the owner's consent for the `config.txt` change and for loading a module. Built on the Zero 2 W with `-Werror` against its `/usr/src/sys`; never loaded.
 
@@ -128,64 +128,78 @@ Settles U12 and U13 of [uart-speed.md](uart-speed.md) section 6 with the diagnos
 
 Record for each step the full sysctl output; the line `findings=` is the short answer.
 
-## 2e. Next board session: the mini UART route, one step at a time
+## 2e. Board run: the mini UART route on the Zero 2 W
 
-Pi Zero 2 W, FreeBSD 15.1 GENERIC, the owner at the board with a listener on the PL011 console (GPIO 14/15) started before every power-on. What is new here, the `rpibtaux` module ([rpibtaux(4)](../man/rpibtaux.4)) and the mini UART check of `rpibtfw`, is compiled and tested on the host only: not built on a board, not loaded. The reasoning behind the steps is in [hardware.md](hardware.md) section 5, "Route A and `uart_mu`"; the open item is U17 there.
+Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7 GENERIC, route A of [hardware.md](hardware.md) section 5 ([dts/rpibt-miniuart.dtso](../dts/rpibt-miniuart.dtso) and `core_freq=250` in `config.txt`), with the owner at the board and a listener on the PL011 console (GPIO 14/15) started before every power-on. Every boot was stopped at the loader's `OK` prompt. Results are measured on the board **[R]** unless marked. This is the first exchange with the real radio in the project. The reasoning behind the steps is in [hardware.md](hardware.md) section 5, "Route A and `uart_mu`" (U17).
 
-The FreeBSD loader shows "Hit [Enter] to boot immediately, or any other key for command prompt." (`stand/common/boot.c:216`) or, with the boot menu, the entry "Escape to loader prompt" (`stand/lua/menu.lua:320-327`). Everything set at its `OK` prompt lasts for that boot only. `enable-module` adds a module from `module_path` to that boot (`stand/lua/cli.lua:155-163`); a loader variable set with `set` reaches the kernel environment, so `hint.uart.1.disabled=1` keeps `uart` off unit 1 (`kern/subr_bus.c:2608`) and `hw.rpibtaux.mode` sets the tunable **[F]**.
+The FreeBSD loader shows "Hit [Enter] to boot immediately, or any other key for command prompt." (`stand/common/boot.c:216`) or, with the boot menu, the entry "Escape to loader prompt" (`stand/lua/menu.lua:320-327`) **[F]**. Everything set at its `OK` prompt lasts for that boot only. A loader variable set with `set` reaches the kernel environment, so `hint.uart.1.disabled=1` keeps `uart` off unit 1 (`kern/subr_bus.c:2608`) and `hw.rpibtaux.mode` sets the tunable **[F]**.
+
+Load the module with `load /boot/modules/rpibtaux.ko`. `enable-module rpibtaux` prints "rpibtaux will be loaded", but a following `boot` starts without it: the Lua loader has loaded the kernel and the configured modules before the countdown (the "Loading kernel..." and "Loading configured modules..." lines come before "Hit [Enter] to boot immediately") **[R: console]**. The loader on this board drops characters typed in a burst on the serial console: type slowly.
 
 **Before the first reboot** (stock `config.txt`, Wi-Fi up):
 
-| # | Step | Expected | Way back |
+| # | Step | Expected | Result |
 | --- | --- | --- | --- |
-| P1 | build from the commit: `cd driver/rpibtaux && make > build.log 2>&1; tail -n 3 build.log` | `rpibtaux.ko`, no warning (`-Werror`) | `make clean` |
-| P2 | `kldload ./rpibtaux.ko; dmesg \| tail -n 1; kldunload rpibtaux`, 10 times | 10 of 10 `rpibtaux: verdict=late mode=0`, nothing else touched | none needed |
-| P3 | `cp rpibtaux.ko /boot/modules/ && kldxref /boot/modules` (owner's consent: a file in `/boot/modules`, inert unless enabled at the prompt) | file present, `loader.conf` unchanged | `rm /boot/modules/rpibtaux.ko && kldxref /boot/modules` |
-| P4 | `ls /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt.rpibt-mini /boot/msdos/overlays/rpibt-miniuart.dtbo` | all three present (left by section 2b) | none |
+| P1 | build from the commit: `cd driver/rpibtaux && make > build.log 2>&1; tail -n 3 build.log` | `rpibtaux.ko`, no warning (`-Werror`) | built, no warning. Also built on the Pi 4 and the Pi 5; `ng_h4`, `rpibtaux`, `rpibtuart`, `rpi5bt` and the five programs build on all three boards |
+| P2 | `kldload ./rpibtaux.ko; dmesg \| tail -n 1; kldunload rpibtaux`, 10 times | 10 of 10 `rpibtaux: verdict=late mode=0`, nothing else touched | 10 of 10 |
+| P3 | `make install` at the root, as root (puts `rpibtaux.ko` and `ng_h4.ko` in `/boot/modules`; owner's consent: files there, inert unless loaded at the prompt) | file present, `loader.conf` unchanged | present |
+| P4 | `ls /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt.rpibt-mini /boot/msdos/overlays/rpibt-miniuart.dtbo` | all three present (left by section 2b) | present |
 
 **Boots with the overlay** (`cp /boot/msdos/config.txt.rpibt-mini /boot/msdos/config.txt`, then `shutdown -r now`). Each row is one power-on, stopped at the loader prompt:
 
-| # | At the `OK` prompt | Reading | Way back |
-| --- | --- | --- | --- |
-| B1 | `set hint.uart.1.disabled=1`, `boot` | boots: the stop needs `uart_mu` attached, so `core_freq=250` and the overlay alone are fine. Stops again: the cause is elsewhere (core clock or overlay); end the session | boots: next step, or `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`. Stops: the SD card in another computer, restore `config.txt.rpibt-bak` as in 2b |
-| B2 | `set hint.uart.1.disabled=1`, `enable-module rpibtaux`, `boot` | `dmesg \| grep rpibtaux`: `verdict=report`; `enables` bit 0 (is the mini UART on), `stat` bits 19-16 (bytes in the receive FIFO), bit 4 (overrun), `baud` (0 = 31.25 Mbaud). Expected by U17: `enables=0x1`, a full FIFO with overrun, `baud=0` | as B1 |
-| B3 | `enable-module rpibtaux`, `set hw.rpibtaux.mode=1`, `boot` | boots with `uart1` attached; `verdict=quiet`, `cntl` bit 0 cleared (`0x3/0x2`); `vmstat -i` shows a small count on the `uart1` line. Stops: U17 is wrong or incomplete; note the last line | stops: power-off, then B1 to get in and restore `config.txt` |
-| B4 | only if B2 showed `enables` bit 0 clear: `enable-module rpibtaux`, `set hw.rpibtaux.mode=2`, `boot` | `verdict=enable+quiet`, `enables=0x0/0x1`, `cntl=.../0x2` | as B3 |
-| B5 | after B3 (or B4) booted: `rpibtpower -f /dev/gpioc0 -p 42 on`, then `rpibtprobe -d /dev/cuau1` | the first HCI exchange on the mini UART; `vmstat -i` before and after | `rpibtpower -f /dev/gpioc0 -p 42 off` |
-| B6 | B3 three times in a row (three power-ons) | 3 of 3 boots, same register line | as B3 |
-| B7 | after B5, nothing holding `/dev/cuau1`: `vmstat -i \| grep uart1`, `rpibtpower -f /dev/gpioc0 -p 42 off`, `sleep 10`, `vmstat -i \| grep uart1` | the `uart1` count before and after: a rise of about 115200 / 10 per second means the radio pulls RX low when off (U17); no rise means the guard below is not needed | `rpibtpower ... on`, then `sysctl hw.rpibtaux.quiet=1` |
-| B8 | `rpibtpower -f /dev/gpioc0 -p 42 on`, `rpibtprobe -d /dev/cuau1`, then `sysctl hw.rpibtaux.quiet=1`, `dmesg \| tail -n 1`, `rpibtpower ... off`, `vmstat -i` twice 10 s apart | `rpibtaux: quiet cntl=0x3/0x2`; the `uart1` count stays; a second `rpibtprobe` with the radio on answers (the open turns the receiver on again) | power on and reboot |
-| B9 | the owner writes `rpibt_tty="/dev/cuau1"` and `rpibt_rx_quiet="YES"` into `/etc/rc.conf.d/rpibt`; `service rpibt onestart`, `service rpibt onestop`, five times | 5 of 5 cycles; after each `onestop` a `rpibtaux: quiet` line and no rise of the `uart1` count | `service rpibt onestop`, `rm /etc/rc.conf.d/rpibt` |
+| # | At the `OK` prompt | Expected | Result | Way back |
+| --- | --- | --- | --- | --- |
+| B1 | `set hint.uart.1.disabled=1`, `boot` | boots: the stop needs `uart_mu` attached, so `core_freq=250` and the overlay alone are fine. Stops: the cause is elsewhere; end the session | boots, 1 of 1, Wi-Fi associated, `uart0` (PL011) the console | boots: next step, or `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`. Stops: the SD card in another computer, restore `config.txt.rpibt-bak` as in 2b |
+| B2 | `set hint.uart.1.disabled=1`, `load /boot/modules/rpibtaux.ko`, `boot` | `dmesg \| grep rpibtaux`: `verdict=report`; `enables` bit 0 (is the mini UART on), `stat` bits 19-16 (bytes in the receive FIFO), bit 4 (overrun), `baud` (0 = 31.25 Mbaud) | `rpibtaux: verdict=report mode=0 irq=0x0/0x0 enables=0x0/0x0 ier=0x0 cntl=0x0/0x0 stat=0x0/0x0 baud=0 rate=31250000`: the enable bit is clear, nothing in the FIFO | as B1 |
+| B3 | `load /boot/modules/rpibtaux.ko`, `set hw.rpibtaux.mode=1`, `boot` | boots with `uart1` attached; `verdict=quiet`, `cntl` bit 0 cleared (`0x3/0x2`) | **not run, on purpose**: mode 1 acts only when the enable bit is set ([rpibtaux(4)](../man/rpibtaux.4)); with it clear the boot would stop as in 2b, and only a power cut gets out | stops: power-off, then B1 to get in and restore `config.txt` |
+| B4 | `load /boot/modules/rpibtaux.ko`, `set hw.rpibtaux.mode=2`, `boot` (`uart1` attached) | `verdict=enable+quiet`, `enables=0x0/0x1`, `cntl=.../0x2` | boots; `rpibtaux: verdict=enable+quiet mode=2 irq=0x0/0x0 enables=0x0/0x1 ier=0x0 cntl=0x0/0x2 stat=0x0/0x1034f baud=0 rate=31250000`, then `uart1: <BCM2835 Mini-UART> mem 0x7e215040-0x7e21507f irq 14 on simplebus0`; Wi-Fi associated | stops: power-off, then B1 |
+| B5 | after B4 booted: `rpibtpower -f /dev/gpioc0 -p 42 on`, then `rpibtprobe -d /dev/cuau1`; then `rpibtpower -f /dev/gpioc0 -p 42 -R /dev/gpioc0 -r 31 cycle` and the probe again | the first HCI exchange on the mini UART | without RTS: no answer, 0 of 4 commands (`uart1` took 415 interrupts). With pin 31 driven low across the power cycle the radio answers: reset ok, HCI version 7, revision 0x0000, LMP 7 subversion 0x2209, company 0x000f, patch file `BCM43430A1.hcd`, name `BCM43430A1`, default address (the radio has none of its own) | `rpibtpower -f /dev/gpioc0 -p 42 off` |
+| B6 | the B4 configuration three times in a row (three power-ons) | 3 of 3 boots, same register line | 3 of 3 boots, the same `rpibtaux` line each time, the radio answers `reset=ok` after each | as B4 |
+| B7 | after B5, nothing holding `/dev/cuau1`: `vmstat -i \| grep uart1`, `rpibtpower -f /dev/gpioc0 -p 42 off`, `sleep 10`, `vmstat -i \| grep uart1` | a rise of about 115200 / 10 per second means the radio pulls RX low when off (U17); no rise means the guard below is not needed | count 1120 before and 10 s after, rise 0 | `rpibtpower ... on` |
+| B8 | `rpibtpower -f /dev/gpioc0 -p 42 on`, `rpibtprobe -d /dev/cuau1`, then `sysctl hw.rpibtaux.quiet=1`, `dmesg \| tail -n 1`, `rpibtpower ... off`, `vmstat -i` twice 10 s apart; then a second power cycle and probe | `rpibtaux: quiet cntl=0x3/0x2`; the `uart1` count stays; the second probe answers (the open turns the receiver on again) | the probe answers; `rpibtaux: quiet cntl=0x3/0x2`; count 1812 and 1812 over 10 s with the radio off; the probe after the second power cycle answers | power on and reboot |
+| B9 | `/etc/rc.conf.d/rpibt` with `rpibt_tty="/dev/cuau1"`, `rpibt_rx_quiet="YES"`, `rpibt_rts_pin="31"` (the owner writes it); `service rpibt onestart`, `hccontrol -n ubt8hci read_bd_addr`, `service rpibt onestop`, five times | 5 of 5 cycles; after each `onestop` a `rpibtaux: quiet` line and no rise of the `uart1` count | see below | `service rpibt onestop`, `rm /etc/rc.conf.d/rpibt` |
 
-Never open `/dev/cuau1` with the radio off: the open turns the receiver back on (`uart_mu_param`, `uart_dev_mu.c:201`), and the close does not turn it off again. `uart_tty_close` only drops flow control and the modem lines (`uart_tty.c:177-195`), `uart_mu`'s `setsig` is empty (`uart_dev_mu.c:452-457`), the receive interrupt stays enabled from attach (`:313-316`), and while the tty is closed `uart_intr_rxready` throws every byte away (`uart_core.c:359-362`) **[F]**. After the last close, `sysctl hw.rpibtaux.quiet=1` turns the receiver off again (B8; [rpibtaux(4)](../man/rpibtaux.4), compiled and host-tested only), and `rc.d/rpibt` with `rpibt_rx_quiet="YES"` does that before every power-off (B9; [rpibt(8)](../man/rpibt.8), host-tested on stub commands). The baud register then holds the speed of the last open, not 0, so a low RX line costs about one interrupt per character time rather than the unbounded loop of section 2b; whether the radio's TX line falls when it is off is part of U17 (B7).
+**What B9 showed.** `service rpibt onestart` loads the patch: LMP subversion 0x2209 and HCI revision 0x0000 before, 0x2209 and 0x01fc after, 121 records sent in 3272 to 3278 ms, address set. `service rpibt onestatus` shows node `ubt8` and the `get_stat` counters. `hccontrol -n ubt8hci read_bd_addr` answers, and `read_local_version_information` reports HCI 4.1 [0x7], revision 0x1fc, LMP 4.1 [0x7], sub-version 0x2209, Broadcom [0x0f]. Six start and stop cycles in all: start, `read_bd_addr` and stop 5 of 5 in the counted block (one more before it), a `rpibtaux: quiet` line after each stop 5 of 5, the `uart1` count flat for 5 s after each stop 5 of 5. Modules loaded while it runs: `rpibtaux`, `ng_h4`, `ng_hci`.
 
-**After the session:** `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`, `rm /boot/modules/rpibtaux.ko && kldxref /boot/modules`, `shutdown -r now`; Wi-Fi back and `kern.console` `ttyu0,ttyv0` as before. Record per row the count (n of n boots) and the `rpibtaux:` line.
+**What the run settles** (U17 of [hardware.md](hardware.md)):
+
+- On route A the firmware leaves the mini UART's enable bit in `AUX_ENABLES` clear at boot (B2; measured).
+- The boot stop of section 2b needs `uart_mu` attached: with `uart1` disabled the same configuration boots (B1; measured).
+- With `rpibtaux` in mode 2 (set the enable bit, then turn the receiver off) the boot passes, 4 of 4 boots with B6 (B4, B6; measured). Which half of mode 2 removes the stop was not separated **[U]**: the reading that the stop comes from `uart_mu` attaching while the enable bit is clear is an inference, not proven.
+- With the radio off its TX line does not pull the mini UART's RX low: the `uart1` count did not rise in 10 s (B7; measured). The receive storm of the earlier hypothesis does not happen on this board.
+- The radio answers on the mini UART only with RTS (pin 31) low (B5; measured). `rc.d/rpibt` needs `rpibt_rts_pin="31"` on this route.
+
+Opening `/dev/cuau1` turns the receiver on (`uart_mu_param`, `uart_dev_mu.c:201`), and the close does not turn it off again. `uart_tty_close` only drops flow control and the modem lines (`uart_tty.c:177-195`), `uart_mu`'s `setsig` is empty (`uart_dev_mu.c:452-457`), the receive interrupt stays enabled from attach (`:313-316`), and while the tty is closed `uart_intr_rxready` throws every byte away (`uart_core.c:359-362`) **[F]**. After the last close, `sysctl hw.rpibtaux.quiet=1` turns the receiver off again (B8, measured; [rpibtaux(4)](../man/rpibtaux.4)), and `rc.d/rpibt` with `rpibt_rx_quiet="YES"` does that before every power-off (B9, measured; [rpibt(8)](../man/rpibt.8)). On this board the guard is not needed to keep the interrupt count flat (B7); it is kept as a precaution.
+
+**A permanent mini UART route.** With the overlay in `config.txt` and no loader entries, a normal boot attaches `uart1` without `rpibtaux` and stops as in 2b **[U]**: not run, read from B1 and B4. The route needs two lines in `/boot/loader.conf`: `rpibtaux_load="YES"` and `hw.rpibtaux.mode="2"`. They are not written on the board; that needs the owner's consent.
+
+**Way back, as done:** `config.txt` restored to the stock file and the board rebooted: Wi-Fi associated, `kern.console` `ttyu0`. `ng_h4.ko` and `rpibtaux.ko` stay in `/boot/modules`, and the programs, the rc script and the patch files stay installed (inert). For a rerun: `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`, `shutdown -r now`.
+
+**Pi 4 and Pi 5.** Everything installed with `make install` (the Pi 5 also `make install-pi5`); `kldload` and `kldunload` of `ng_h4` 10 of 10 on each of the three boards. Not run against the radio on either.
 
 ## 3. Not run yet
 
-Nothing has run against the real radio. Each row is one board session still needed.
+Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt`, `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six start and stop cycles. Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
-| `config.txt` change that frees the radio's UART and moves the console (route in [hardware.md](hardware.md) section 5) | the owner at the board, a second way in (the Zero 2 W has no network, so a silent console means editing the SD card elsewhere), one line changed at a time |
-| Power line: `rpibtpower` on GPIO 42, level seen, radio leaves reset | the owner at the board; the `config.txt` change |
-| First HCI exchange: `rpibtprobe` at 115200, the RTS question (U6 in [hardware.md](hardware.md)) | the owner at the board; the two rows above |
-| Patch load on the chip: `rpibtfw`, version before and after, which file the reported subversion selects, name string, default address | as above; script `tools/fw-test.sh` |
-| The real radio behind `ng_h4`: `hccontrol read_bd_addr`, node counters, error counters under real traffic | as above; script `tools/stack-test.sh` (traffic part: `tools/link-test.sh`) |
+| Mini UART route at a normal boot: `rpibtaux_load="YES"` and `hw.rpibtaux.mode="2"` in `/boot/loader.conf` (section 2e) | the owner at the board and consent to write `loader.conf`; the console on the PL011 as a way in |
+| Start at boot with `rpibt_enable="YES"` (only `onestart` has run) | as above, a reboot |
+| The scripts of this section's kind on the real radio: `tools/fw-test.sh` (patch load, 10 cycles, same version, file and address each time), `tools/stack-test.sh`, `tools/radio-test.sh` stages beyond `power` | the board on the mini UART route. `tools/fw-test.sh` has no RTS pin setting (no `rts` in the script, read in source), so on this route its `rpibtpower cycle` does not drive pin 31, and without it the radio did not answer (B5); `tools/stack-test.sh` goes through `service rpibt`, which takes `rpibt_rts_pin` |
+| Error counters of the `ng_h4` node under real traffic | as above; script `tools/link-test.sh` |
 | PL011 transmit under route B: register snapshot and firmware power state (section 2d) | the owner at the board; consent to change `config.txt` and to load `rpibtuart` |
-| Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set |
+| Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set; on the mini UART route `rpibtfw` refuses a speed whose divisor misses by more than 2% |
 | Inquiry | as above and a second Bluetooth device in range; `tools/stack-test.sh -I` |
 | `l2ping` | as above and a second Bluetooth device that answers; `tools/link-test.sh` |
 | Pairing | as above and a second Bluetooth device; `tools/link-test.sh` |
 | Low Energy | as above and a second Bluetooth device with Low Energy; `tools/le-test.sh` |
-| Start at boot with `rpibt_enable="YES"` (only `onestart` has run) | the board, a reboot |
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3; method as in `tools/coex-test.sh` (section 4a), whose write of `btc_mode` needs the owner's consent |
-| Pi 4: `config.txt` change that frees the PL011 (route B of [hardware.md](hardware.md) section 5), then probe, patch, attach, `rc.d/rpibt`, 5 stop and start cycles | the serial console attached and answering before the change; build, power line and UART name are done (section 2c); whether the PL011 transmits there when it is not the console is the open question of section 2a |
+| Pi 4: `config.txt` change that moves the radio's UART (route A or B of [hardware.md](hardware.md) section 5), then probe, patch, attach, `rc.d/rpibt`, 5 stop and start cycles | the serial console attached and answering before the change; build, install, `ng_h4` load and the power line are done (sections 2c, 2e); whether the radio answers on the Pi 4's mini UART route is not tried; whether the PL011 transmits there when it is not the console is the open question of section 2a |
 | Pi 5 | nothing to run: FreeBSD 15.1 has no driver for the UART the radio sits on |
 
 ## 4. On-board test scripts
 
-`tools/radio-test.sh` is what the sessions of section 3 run. `make install` puts it, the scripts of section 4a and their two libraries (`bt-test-lib.sh`, `radio-test-lib.sh`) in `PREFIX/share/rpibt`; keep the libraries beside the scripts. The script reads the `-q` output of the programs with `btKv` and checks the console with `btOnConsole`, both from `bt-test-lib.sh` (the same two functions as section 4a); `radio-test-lib.sh` holds only what is specific to its cycles. `fw-test.sh` and `radio-test.sh -s patch` both power the radio and run `rpibtprobe` and `rpibtfw`, but they stay two scripts: `radio-test.sh` is the cycle harness (log flushed ahead of every step, undo in reverse, clean-check, stages up to the stack), `fw-test.sh` is a session script with check lines, masked addresses and the min, max and mean patch time. Calling one from the other would change one of those outputs, so only the helpers are shared. Written and host-tested on stub commands (`tests/sh/test_radio_test.sh`, `test_radio_test_fail.sh`); on a board only the `power` stage has run (Pi 4, section 2c). As root, one person at the board:
+`tools/radio-test.sh` is what the sessions of section 3 run. `make install` puts it, the scripts of section 4a and their two libraries (`bt-test-lib.sh`, `radio-test-lib.sh`) in `PREFIX/share/rpibt`; keep the libraries beside the scripts. The script reads the `-q` output of the programs with `btKv` and checks the console with `btOnConsole`, both from `bt-test-lib.sh` (the same two functions as section 4a); `radio-test-lib.sh` holds only what is specific to its cycles. `fw-test.sh` and `radio-test.sh -s patch` both power the radio and run `rpibtprobe` and `rpibtfw`, but they stay two scripts: `radio-test.sh` is the cycle harness (log flushed ahead of every step, undo in reverse, clean-check, stages up to the stack), `fw-test.sh` is a session script with check lines, masked addresses and the min, max and mean patch time. Calling one from the other would change one of those outputs, so only the helpers are shared. Written and host-tested on stub commands (`tests/sh/test_radio_test.sh`, `test_radio_test_fail.sh`); on a board only the `power` stage has run (Pi 4, section 2c); the programs and `rc.d/rpibt` it drives ran by hand on the Zero 2 W (section 2e). As root, one person at the board:
 
 ```sh
 sh tools/radio-test.sh -s power                 # power line only

@@ -126,8 +126,13 @@ known.
 The Pi 5's power line is on a GPIO block that FreeBSD 15.1 has no driver for;
 the program cannot reach it.
 The pin numbers above are read from the device trees; the Pi Zero 2 W's
-line was read (it reads 0, radio in reset) and not yet driven against the
-real radio.
+line was read (it reads 0, radio in reset) and driven on the Zero 2 W:
+on, cycle and off, with
+.Fl R
+and
+.Fl r
+holding pin 31 low, and the radio answered.
+It has not driven a Pi 4's radio.
 The direction check of
 .Cm status
 is built and tested on the host only; it has not run on a board.

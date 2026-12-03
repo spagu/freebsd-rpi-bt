@@ -134,6 +134,8 @@ is for the Pi 4.
 .It Va rpibt_rts_pin
 SoC pin held low while the radio is powered.
 The default is empty: none.
+On the Zero 2 W's mini UART route the radio answers only with pin 31
+held low.
 .It Va rpibt_rts_gpio_device
 GPIO controller of that pin.
 The default is
@@ -230,12 +232,30 @@ Zero 2 W with the radio on the mini UART
 .Pa ( dts/rpibt-miniuart.dtso
 and
 .Xr rpibtaux 4 ;
-compiled, not run):
+run by hand with
+.Dq service rpibt onestart ) :
 .Bd -literal -offset indent
 rpibt_enable="YES"
 rpibt_tty="/dev/cuau1"
+rpibt_rts_pin="31"
 rpibt_rx_quiet="YES"
 .Ed
+.Pp
+The radio answers on the mini UART only with RTS held low, hence
+.Va rpibt_rts_pin .
+The route also needs two lines in
+.Pa /boot/loader.conf :
+.Bd -literal -offset indent
+rpibtaux_load="YES"
+hw.rpibtaux.mode="2"
+.Ed
+.Pp
+The overlay without these lines stops the boot after
+.Li armv8crypto0 :
+.Xr uart 4
+attaches to the mini UART with its enable bit clear.
+The two lines are not written on the test board; the module was loaded
+from the loader prompt.
 .Pp
 Start by hand:
 .Bd -literal -offset indent
@@ -261,7 +281,17 @@ until
 is changed as described in
 .Pa docs/hardware.md .
 The script has run, and the whole chain with it, against a simulated radio.
-It has not run against the real radio.
+On a Zero 2 W with the radio on the mini UART it has also run against the real
+radio, by hand: six
+.Cm onestart
+and
+.Cm onestop
+cycles, the patch loaded in 3272 to 3278 ms, and
+.Xr hccontrol 8
+reading the address and version through the node.
+It has not run from
+.Va rpibt_enable
+at boot.
 On a Pi 4 only the power line has run, by hand and through
 .Pa radio-test.sh ;
 the radio's UART there is the system console until

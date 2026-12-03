@@ -13,7 +13,7 @@ In
 .Xr loader.conf 5 :
 .Bd -literal -offset indent
 rpibtaux_load="YES"
-hw.rpibtaux.mode="1"
+hw.rpibtaux.mode="2"
 .Ed
 .Pp
 At run time, with the tty closed:
@@ -70,6 +70,23 @@ Otherwise it writes nothing.
 Loaded with
 .Xr kldload 8
 after boot the load event does nothing.
+.Pp
+On a Zero 2 W with
+.Pa dts/rpibt-miniuart.dtso
+the firmware leaves the mini UART's bit in
+.Li AUX_ENABLES
+clear, so mode 2 is the one that acts.
+Without the module, or with mode 0 or 1, a boot that attaches
+.Li uart_mu
+to the mini UART in that state stops after
+.Li armv8crypto0 .
+At the loader prompt, load the module with
+.Dq load /boot/modules/rpibtaux.ko ;
+.Dq enable-module rpibtaux
+prints a message but the module is not loaded for that boot.
+The overlay without the two
+.Xr loader.conf 5
+lines above stops the boot.
 .Pp
 The registers are mapped, read, written and unmapped within the load event.
 Unloading the module releases nothing and restores nothing.
@@ -128,6 +145,7 @@ Read and print the registers, write nothing.
 Also turn the receiver off and empty the receive FIFO, if the mini UART
 is enabled in
 .Li AUX_ENABLES .
+With the bit clear it writes nothing.
 .It 2
 As 1, but first set the mini UART bit of
 .Li AUX_ENABLES
@@ -142,6 +160,12 @@ One line at load:
 .Bd -literal -offset indent
 rpibtaux: verdict=quiet mode=1 irq=0x1/0x0 enables=0x1/0x1 ier=0x0
     cntl=0x3/0x2 stat=0x80301/0x300 baud=0 rate=31250000
+.Ed
+.Pp
+Measured on a Zero 2 W with the overlay and mode 2:
+.Bd -literal -offset indent
+rpibtaux: verdict=enable+quiet mode=2 irq=0x0/0x0 enables=0x0/0x1
+    ier=0x0 cntl=0x0/0x2 stat=0x0/0x1034f baud=0 rate=31250000
 .Ed
 .Pp
 And at each accepted write of
@@ -186,15 +210,40 @@ section 5, and
 .Pa docs/testing.md ,
 section 2e, of the source tree.
 .Sh BUGS
-Compiled and tested on the host against a stand-in kernel only; not built
-on a board, not loaded on one.
-Whether it lets a Zero 2 W boot with the radio on the mini UART is the
-question it exists to answer.
+Measured on a Zero 2 W with the overlay, GENERIC kernel of 15.1-RELEASE-p7:
+the module loads and unloads 10 of 10 after boot
+.Pq verdict Li late ;
+mode 0 at the loader reads
+.Li AUX_ENABLES
+as 0 with
+.Li uart1
+disabled; mode 2 lets the boot pass with
+.Li uart1
+attached, 4 of 4 boots, and the radio answered an HCI reset after each of the last three.
+A write of
+.Va hw.rpibtaux.quiet
+was accepted and the
+.Li uart1
+interrupt count stayed flat after it; six start and stop cycles of
+.Xr rpibt 8
+with
+.Va rpibt_rx_quiet
+logged the write after each stop.
+Mode 1 was not run.
+Which half of mode 2 removes the boot stop was not separated: that the stop
+comes from
+.Li uart_mu
+attaching while the enable bit is clear is an inference.
+The radio did not pull the RX line low while off on this board:
+the
+.Li uart1
+interrupt count did not rise in 10 s.
+So
+.Va hw.rpibtaux.quiet
+is a precaution there.
+Not run on a Pi 4.
 .Pp
 The receiver can be turned off only while the tty is closed.
-Whether a radio without power holds the RX line low, and so whether
-.Va hw.rpibtaux.quiet
-is needed at all, has not been measured.
 The write reaches the mini UART through the layout of
 .Vt struct uart_softc
 in the kernel the module is built against.
