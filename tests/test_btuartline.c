@@ -65,7 +65,11 @@ testOpen(void)
 	btUartClose(&u);
 	CHECK_EQ(btUartOpen(&u, r.path, 3000000), BT_OK);
 	CHECK_EQ(tcgetattr(u.fd, &t), 0);
+#ifndef __FreeBSD__
+	/* A FreeBSD pty keeps 115200 for every speed set (measured); the
+	 * set itself succeeded above. */
 	CHECK(cfgetispeed(&t) == btSpeedConst(3000000));
+#endif
 	btUartClose(&u);
 	frClose(&r);
 }
@@ -118,7 +122,9 @@ testSetSpeed(void)
 	rigUp(&g, 1);
 	CHECK_EQ(btUartSetSpeed(&g.u, 921600), BT_OK);
 	CHECK_EQ(tcgetattr(g.u.fd, &t), 0);
-	CHECK(cfgetospeed(&t) == btSpeedConst(921600));
+#ifndef __FreeBSD__
+	CHECK(cfgetospeed(&t) == btSpeedConst(921600));	/* pty: see testOpen */
+#endif
 	CHECK((t.c_cflag & CRTSCTS) == 0);
 	/* Bytes of the old speed are flushed and the framer starts afresh. */
 	frSend(&g.r, stale, sizeof(stale));

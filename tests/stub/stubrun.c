@@ -12,7 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#ifdef __FreeBSD__
+#include <sys/types.h>
+#include <sys/procctl.h>
+#else
 #include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -43,7 +48,11 @@ stubInit(void)
 	if (logBuf == NULL)
 		logBuf = stubShared(STUB_LOG_SIZE);
 	/* Orphaned daemons of a test come back to us: stubReapAll. */
+#ifdef __FreeBSD__
+	procctl(P_PID, getpid(), PROC_REAP_ACQUIRE, NULL);
+#else
 	prctl(PR_SET_CHILD_SUBREAPER, 1);
+#endif
 }
 
 /* Wait for every child, also the detached ones that exited since. */

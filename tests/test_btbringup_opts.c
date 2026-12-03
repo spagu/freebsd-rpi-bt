@@ -84,7 +84,10 @@ testOptions(const char *patch)
 	expectOps(&g.r, speedOps, sizeof(speedOps) / sizeof(speedOps[0]));
 	expectParams(&g.r, 11, b921, 6);
 	CHECK_EQ(tcgetattr(g.u.fd, &t), 0);
+#ifndef __FreeBSD__
+	/* A FreeBSD pty keeps 115200 for every speed set (measured). */
 	CHECK(cfgetospeed(&t) == btSpeedConst(921600));
+#endif
 	rigDown(&g);
 	o.speed = 3000000;			/* not above the limit: no clock */
 	o.setSleepOff = 1;
