@@ -13,6 +13,11 @@ opt_*.h
 /driver/@
 /driver/arm
 /driver/x86
+/driver/rpibtuart/@
+/driver/rpibtuart/arm
+/driver/rpibtuart/x86
+# The kernel shim of the rpibtuart host test has a machine/ header of its own
+!/tests/stub/uartkern/machine/
 
 # The four programs built in tools/
 /tools/rpibtprobe

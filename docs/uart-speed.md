@@ -1,6 +1,6 @@
 # UART speed and flow control: running the radio above 115200 on stock GENERIC
 
-The radio starts at 115200 bit/s ([chip.md](chip.md) section 3) and takes its patch at that speed. Above that the host PL011 must change speed, and the radio asks for RTS/CTS ([chip.md](chip.md) section 5). This document records what FreeBSD 15.1 GENERIC does about both, which ways exist to give the PL011 a baud clock and flow control without a kernel rebuild, and a procedure for the Zero 2 W. Written 2026-12-03 from sources; nothing here ran on a board or against the radio.
+The radio starts at 115200 bit/s ([chip.md](chip.md) section 3) and takes its patch at that speed. Above that the host PL011 must change speed, and the radio asks for RTS/CTS ([chip.md](chip.md) section 5). This document records what FreeBSD 15.1 GENERIC does about both, which ways exist to give the PL011 a baud clock and flow control without a kernel rebuild, and a procedure for the Zero 2 W, why the PL011 sent nothing in the one board run that tried it, and the decision on what this repository does about it (section 7). Written from sources; what ran on a board is marked [R] and named.
 
 ## Sources and marks
 
@@ -8,8 +8,9 @@ The radio starts at 115200 bit/s ([chip.md](chip.md) section 3) and takes its pa
 | --- | --- |
 | **[F]** | FreeBSD 15.1-RELEASE-p7 sources (`sys/`, `stand/`, `lib/`), file and line, paths relative to the tree root |
 | **[R]** | read on the Zero 2 W (booted device tree dump `zero2w-device-tree.txt` of the Wi-Fi driver's repository, line given; the same dump as in [hardware.md](hardware.md)) |
-| **[P]** | Raspberry Pi documentation: legacy `config.txt` page, `config.txt` boot options, the device tree section of the configuration page (read 2026-12-03) |
-| **[L]** | Linux `include/linux/amba/serial.h` (register bit names of the PL011; read 2026-12-03) |
+| **[P]** | Raspberry Pi documentation: legacy `config.txt` page, `config.txt` boot options, the device tree section of the configuration page; the firmware's mailbox property interface page (power and clock ids, state bits) |
+| **[D]** | Broadcom *BCM2835 ARM Peripherals*, section 13 (UART, the PL011 of BCM2835/2836/2837), register or subsection given |
+| **[C]** | compiled only: built on the Zero 2 W with `-Werror` against its `/usr/src/sys`, never loaded |
 | **[U]** | unverified: the probe that settles it is given |
 
 Facts only, no code taken over.
@@ -59,9 +60,9 @@ Side effects **[F]**: every first open rewrites the divisor, at 9600 unless the 
 
 Lost: back-pressure. The radio is told "send" for the whole run; the host cannot stop it. The CTS pad (pin 30) is ignored too, so the host never pauses for the radio. RX side: 16-byte FIFO, interrupt at 3/4 full, so 12 bytes arrive before the handler runs and 4 are of slack (`uart_dev_pl011.c:129-142,252`); the hardware overrun interrupt is not enabled and `DR_OE` is not mapped (`:421,578-611`) **[F]**, so a lost byte is silent and shows only as a framing break in H4. Slack in time, byte = 10 bit (derived): 115200: 347 us; 921600: 43 us; 1500000: 27 us; 3000000: 13 us. UART interrupts run as a filter, `bus_setup_intr(..., uart_intr, NULL, ...)` (`uart_core.c:699`) **[F]**. Whether a loaded Zero 2 W meets 27 us (1500000) or 13 us (3000000) under a long ACL burst **[U8]**: probe, `rpibtprobe` or `l2ping -s` large at each speed with `sysctl dev.uart.0.rx_overruns` (counts only the software ring) and the framer's `badIndicator`/`skipped` counters. Expectation, not a measurement: 115200 safe, 921600 likely, 1500000 and above doubtful.
 
-**(b) A loadable module setting CTSEn/RTSEn.** CR bits: CTSEn 15, RTSEn 14, RTS 11, UARTEN 0 **[L]**; the FreeBSD file defines only bits 9, 8, 0 (`uart_dev_pl011.c:94-97`). Access: `uart(4)` holds the register window with an active resource from attach (`uart_core.c:620-627`), so `bus_alloc_resource` in a module fails on it; a module could map the physical range itself (`cywfm` does this for another block, [hardware.md](hardware.md) section 3.1), or a program could use `/dev/mem` **[U9]**. Overwritten: `uart_pl011_param` writes CR to 0 and then to `RXE|TXE|UARTEN` (`:210-211,239,254`), at every first open (`kern/tty.c:316-323`), every `tcsetattr` that changes flags or speed (`kern/tty.c:1778-1783`) and console resume (`uart_tty.c:122-125`). Every such call clears the flow bits and drops the line for a moment (CR=0). A module would have to re-set them after each, racing the open and the rx interrupt without the driver's lock (`sc_hwmtx` is in the private softc, `uart_bus.h`, no stable interface); or patch the class's method table (`uart_pl011_methods`, static, `:356-371`) so `param` and `ioctl` are its own, which depends on the private layout of one kernel build. `sc_hwiflow`/`sc_hwoflow` could be set on the softc by a module: `uart_tty.c:213,291-302` would then stop gating TX on `SER_CTS` and call `UART_IOCTL(IFLOW/OFLOW)`, whose `EINVAL` is ignored (`:299,302`; `uart_dev_pl011.c:464-466`) **[F]**, but nothing is enabled in hardware by that. Verdict: technically reachable, not sound. It writes into a driver that rewrites the same register without a lock, on a private ABI. The userland pin of (a) is the only variant that does not fight uart(4); it gives no back-pressure.
+**(b) A loadable module setting CTSEn/RTSEn.** CR bits: CTSEN 15 ("data is only transmitted when the nUARTCTS signal is asserted"), RTSEN 14 ("data is only requested when there is space in the receive FIFO"), RTS 11 (1 drives nUARTRTS low), LBE 7, TXE 8, RXE 9, UARTEN 0 **[D: CR]**; the FreeBSD file defines only bits 9, 8, 0 (`uart_dev_pl011.c:94-97`). Access: `uart(4)` holds the register window with an active resource from attach (`uart_core.c:620-627`), so `bus_alloc_resource` in a module fails on it. A module does not need its own mapping: `struct uart_softc` is declared in `dev/uart/uart_bus.h:75-138` with `sc_class`, `sc_bas` (bus tag and handle, `rclk`) and `sc_hwmtx` among its first fields, and `devclass_get_device` plus `device_get_softc` reach it **[F]**; the diagnostic module of section 5c does exactly that and builds **[C]**. The layout is that of the tree the module is built against; no interface promise covers it. `/dev/mem` is no substitute: on arm64 `memrw` copies through the direct map or `uiomove_fromphys` and `memmmap` leaves the memory attribute at its default (`arm64/arm64/mem.c:57-114,129-137`) **[F]**, so device registers are read as normal memory, which fits the repeating values of [testing.md](testing.md) section 2a. Overwritten: `uart_pl011_param` writes CR to 0 and then to `RXE|TXE|UARTEN` (`:210-211,239,254`), at every first open (`kern/tty.c:316-323`), every `tcsetattr` that changes flags or speed (`kern/tty.c:1778-1783`) and console resume (`uart_tty.c:122-125`). Every such call clears the flow bits and drops the line for a moment (CR=0). A module would have to re-set them after each, and nothing tells it that a `param` happened: the tty layer calls the driver directly (`uart_tty.c:286`), there is no event to hook. Taking `sc_hwmtx` makes one write safe, not the gap between the driver's CR write and the module's. The other way, patching the class's method table (`uart_pl011_methods`, `:356-371`) so `param` and `ioctl` become the module's, swaps function pointers in a live driver whose compiled kobj dispatch caches may already hold the old ones. `sc_hwiflow`/`sc_hwoflow` could be set on the softc by a module: `uart_tty.c:213,291-302` would then stop gating TX on `SER_CTS` and call `UART_IOCTL(IFLOW/OFLOW)`, whose `EINVAL` is ignored (`:299,302`; `uart_dev_pl011.c:464-466`) **[F]**, but nothing is enabled in hardware by that. Verdict: technically reachable, not sound. It writes into a driver that rewrites the same register at times the module cannot see. The userland pin of (a) is the only variant that does not fight uart(4); it gives no back-pressure.
 
-**(c) What a proper fix in `uart_dev_pl011.c` is** (facts for the report, [freebsd-reports/](../freebsd-reports/) draft): handle `UART_IOCTL_IFLOW` and `UART_IOCTL_OFLOW` in `uart_pl011_bus_ioctl` (`:451-471`; request numbers `uart_bus.h:53-54`), setting CTSEn and RTSEn; set `sc_hwiflow`/`sc_hwoflow` in attach (`:411-428`; ns8250 does so at `uart_dev_ns8250.c:1016-1017` and handles both ioctls at `:742-770`), probably from the `uart-has-rtscts` property the Pi 4 node carries; keep the bits across `uart_pl011_param`, which now rebuilds CR from zero (`:210,239`); report CTS in `getsig` from FR bit 0 and signal changes from the CTS interrupt (mask bit 1 **[L]**, not in `IMSC`/`ipend`, `:421,484-505`); drive the RTS bit in `setsig`. The RX trigger is already 3/4 (`:142`), which is where hardware RTS deasserts **[U10]**. Not on the Zero 2 W's node as booted: no `uart-has-rtscts` [R: `:846-873`], so the property could not be the only switch there.
+**(c) What a proper fix in `uart_dev_pl011.c` is** (facts for the report, [freebsd-reports/](../freebsd-reports/) draft): handle `UART_IOCTL_IFLOW` and `UART_IOCTL_OFLOW` in `uart_pl011_bus_ioctl` (`:451-471`; request numbers `uart_bus.h:53-54`), setting CTSEn and RTSEn; set `sc_hwiflow`/`sc_hwoflow` in attach (`:411-428`; ns8250 does so at `uart_dev_ns8250.c:1016-1017` and handles both ioctls at `:742-770`), probably from the `uart-has-rtscts` property the Pi 4 node carries; keep the bits across `uart_pl011_param`, which now rebuilds CR from zero (`:210,239`); report CTS in `getsig` from FR bit 0 (1 when nUARTCTS is low **[D: FR]**) and signal changes from the CTS modem interrupt (IMSC bit 1, CTSMIM **[D: IMSC]**; not in `IMSC`/`ipend` of the driver, `:421,484-505`); drive the RTS bit in `setsig`. Hardware RTS follows the space in the receive FIFO, not the interrupt trigger level **[D: CR]**; the RX trigger stays at 3/4 (`:142`). `uart-has-rtscts` is read nowhere in `dev/uart` **[F]**. Not on the Zero 2 W's node as booted: no `uart-has-rtscts` [R: `:846-873`], so the property could not be the only switch there.
 
 ## 4. Verdict
 
@@ -69,7 +70,9 @@ Lost: back-pressure. The radio is told "send" for the whole run; the host cannot
 | --- | --- |
 | Can `rclk` be set without a kernel rebuild? | Yes, only by a `clock-frequency` on the PL011 node (overlay, firmware or loader). Loader tunables, hints, sysctl do not reach a non-console PL011 |
 | Is flow control possible? | Hardware: no, in GENERIC. Radio's CTS held low by a GPIO: yes, without back-pressure |
-| What is the radio's practical ceiling? | 115200 safe; above that unmeasured; 1500000 is exact on a 48 MHz clock; 43430A0/A1 are limited to 2000000 in Linux's table ([chip.md](chip.md) section 3 step 13) |
+| What is the radio's practical ceiling? | 115200 safe; above that unmeasured; 1500000 is exact on a 48 MHz clock; the per-chip limit is in [chip.md](chip.md) section 3 step 13 |
+| Can a loadable module set `rclk`? | Yes, but not needed: `sc_bas.rclk` is a field of the public softc, read by `uart_pl011_param` under `sc_hwmtx` at every call (`uart_dev_pl011.c:241-245,512-514`) **[F]**. The overlay already does it ([R], section 5a) and route B needs a `config.txt` change anyway, so a module adds nothing |
+| Can a loadable module add RTS/CTS? | No, not soundly (section 3b). FreeBSD report |
 
 ## 5. Procedure: to run the radio above 115200 on the Zero 2 W
 
@@ -88,6 +91,33 @@ Lost: back-pressure. The radio is told "send" for the whole run; the host cannot
 
 On the Zero 2 W the overlay, installed through `config.txt` (`dtoverlay=rpibt-uart-clock`, file in `overlays/`), was applied: `dev.uart.0.rclk` read 48000000 **[R]**. With route B the PL011 still sent nothing, at any speed ([testing.md](testing.md), section 2a), so steps 6 to 8 of the procedure have not run.
 
+## 5b. Why the PL011 sent nothing: candidates
+
+What the run showed [R]: pin 32 never went low while 200 bytes were written at 1200 baud, and the `uart0` interrupt count stayed 0. The second follows from the first: `uart_pl011_bus_transmit` puts up to `sc_txfifosz` bytes (12 on this SoC) into the FIFO and enables only the transmit interrupt (`uart_dev_pl011.c:564-567,630-637`) **[F]**, which fires when the FIFO drains to the trigger level, 1/4 (`:142`; trigger rule **[D: section 13.3]**). A FIFO that never drains gives no interrupt and no second batch.
+
+| # | Candidate | Verdict |
+| --- | --- | --- |
+| 1 | Divisor 0 | IBRD resets to 0 **[D: IBRD]**; FreeBSD writes it only with `rclk != 0` (`uart_dev_pl011.c:241-245`) **[F]**. Without the overlay the PL011, not being the firmware's UART, may well have kept 0 **[U]**. With the overlay `rclk` was 48000000 [R], and the first open calls `param` (`kern/tty.c:316-323`), so IBRD was written. Ruled out for the overlay run by source; the snapshot of section 5c shows it |
+| 2 | UART or transmitter off, loopback, break | `param` writes CR = `RXE \| TXE \| UARTEN` after building it from 0, and the low byte of LCR_H from scratch (`:210-254`) **[F]**: LBE, BRK, CTSEN all 0. Ruled out by source |
+| 3 | Output held by CTS flow control | Hardware: CTSEN is never set (row 2). Software: `uart_tty_outwakeup` holds output only with `CCTS_OFLOW` (`uart_tty.c:213-215`) **[F]**; the tools set `CLOCAL` and clear `CRTSCTS` (`lib/btuartline.c:54-56`). Ruled out |
+| 4 | Pin function | Pins 32/33 at alt3 [R]; alt3 of GPIO 32 is TXD0, of 33 RXD0, of 30/31 CTS0/RTS0 **[D: Table 13-1]**. Ruled out |
+| 5 | UART clock or power domain off | FreeBSD never turns either on for the PL011: nothing in `dev/uart` reads `clocks` **[F]**; `bcm2835_clkman` handles only GP0-2 and PWM (`arm/broadcom/bcm2835/bcm2835_clkman.h:32-37`) **[F]**; the firmware power id for UART0 is defined (`bcm2835_mbox_prop.h:61`) and requested nowhere, while USB and the SD host ask for theirs (`bcm283x_dwc_fdt.c:81`, `bcm2835_sdhci.c:236`) **[F]**. The datasheet leaves the UART clock to the clock manager without documenting its UART registers **[D: section 13]**, so the firmware's word is all there is: clock on at 48 MHz [R], power state never asked **[U12]**. **Open; the most likely candidate left** |
+| 6 | Bytes never reached the FIFO | Would need the tty layer to stop before `UART_TRANSMIT`; nothing in row 3 does **[F]**. A snapshot after a write settles it: `txfe=0` means bytes wait in the FIFO (rows 1 or 5), `txfe=1 busy=0` means they left it (then a pad or wiring question) **[U13]** |
+
+Not a cause of silence on TX, but of silence on RX: with pin 31 at alt3 the PL011 drives nUARTRTS high, because `param` never sets CR bit 11 and `setsig` does nothing (`uart_dev_pl011.c:239,612-617`) **[F]**; a radio honouring its CTS input then never sends. The run covered this with `rpibtpower -r 31` (pin as a GPIO, low) as well as without.
+
+## 5c. Diagnostic module `rpibtuart`
+
+A probe for rows 1, 5 and 6, without `/dev/mem` (section 3b): `driver/rpibtuart.c`, built in `driver/rpibtuart/`. It finds `uart` unit `hw.rpibtuart.unit` (default 0), refuses anything that is not an attached `pl011` with 4-byte registers (`ENXIO`, `ENODEV`), and reads CR, LCR_H, IBRD, FBRD, FR, IFLS, IMSC and RIS through the driver's own bus handle under `sc_hwmtx`; DR is never read. The decoding is pure code in `driver/pl011regs.c` with host tests.
+
+| Sysctl | What it gives |
+| --- | --- |
+| `hw.rpibtuart.regs` | the registers as `key=value` lines, `baud` from `rclk` and the divisor, and a `findings=` line: `norclk`, `disabled`, `notx`, `norx`, `nodiv`, `loopback`, `break`, `ctshold`, `txpend`, `rtsoff`, or `none` |
+| `hw.rpibtuart.fw` | firmware answers for UART0: power state (`on`, `missing`), clock state, clock rate; `error N` where the mailbox call failed |
+| `hw.rpibtuart.poweron` | write 1: ask the firmware to power UART0 on (with wait); reads 0. The only write the module can do |
+
+Build: `cd driver/rpibtuart && make` on the board. State: host-tested against a kernel shim (every line), compiled **[C]**, never loaded. The steps are in [testing.md](testing.md) section 2c.
+
 ## 6. Unverified items and their probes
 
 | # | Item | Probe |
@@ -95,11 +125,23 @@ On the Zero 2 W the overlay, installed through `config.txt` (`dtoverlay=rpibt-ua
 | U1 | U-Boot passes the firmware-merged tree, overlays included, to FreeBSD unchanged | after step 3 by firmware route: `ofwdump -p /soc/serial@7e201000` |
 | U2 | Whether the running kernel has `GDB` (dbgport route) | `dmesg \| grep GDB`; `sysctl debug.kdb.available` |
 | U3 | Whether `loader.rc` can run `fdt mkprop` at boot | read `/boot/loader.rc`, try on the loader prompt |
-| U4 | PL011 limits: baud at most clock/16, IBRD at least 1 (ARM TRM, not read) | the TRM; a loopback at 3000000 |
+| U4 | PL011 limits: baud at most clock/16 is settled ("dc up to UARTCLK/16" **[D: section 13]**); IBRD at least 1 is not in the datasheet | the ARM TRM; a loopback at 3000000 |
 | U5 | The divisor and speed the boot chain leaves | step 1 |
 | U6 | Real UART clock is 48 MHz; `init_uart_*` honoured by current firmware | step 1, then step 4 (console readable) |
 | U7 | RTS polarity the radio needs | scope, or first HCI Reset answered with pin 31 low |
 | U8 | RX loss per speed without flow control | step 8 |
-| U9 | `/dev/mem` usable; module mapping of the PL011 | `ls -l /dev/mem`, `sysctl kern.securelevel` |
-| U10 | Hardware RTS deasserts at the RX FIFO trigger level | ARM TRM, not read |
+| U9 | Settled: `/dev/mem` reads device registers as normal memory on arm64 (section 3b) **[F]**; a module reaches the registers through the uart softc (section 5c) **[C]** | — |
+| U10 | Settled: hardware RTS follows the space left in the RX FIFO, not the trigger level **[D: CR]** | — |
 | U11 | Mini UART console survives route B | [hardware.md](hardware.md) U11 |
+| U12 | The firmware's power state of UART0 under route B | `sysctl hw.rpibtuart.fw` ([testing.md](testing.md) section 2c) |
+| U13 | Whether written bytes leave the TX FIFO under route B with the overlay | `sysctl hw.rpibtuart.regs` after a write ([testing.md](testing.md) section 2c) |
+
+## 7. Decision
+
+| Problem | Decision | Why |
+| --- | --- | --- |
+| `rclk` 0 | **Workaround in this repository, kept:** the overlay [dts/rpibt-uart-clock.dtso](../dts/rpibt-uart-clock.dtso); `rpibtfw` refuses speeds above 115200 while `rclk` is 0. Also part of the FreeBSD report | It works [R]; a module setting `sc_bas.rclk` would do the same with more risk and no gain (section 4) |
+| No RTS/CTS | **FreeBSD report.** Here: `rpibtpower -r 31` holds the radio's CTS low, no back-pressure | The driver has none of it and rebuilds CR on every `param`; a module cannot keep the bits without a hook (section 3b) |
+| PL011 sends nothing under route B | **Probe first,** with the module of section 5c. If `fw.power` shows UART0 off and `poweron` makes bytes leave, that write becomes the workaround (a candidate step for `rc.d/rpibt`) and a third item for the report | Not explained by uart(4) source (section 5b); row 5 there is the open candidate |
+
+Until the probe has run, the radio stays at 115200 and, on the Zero 2 W, without an answer on the PL011.

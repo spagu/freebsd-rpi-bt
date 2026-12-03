@@ -16,11 +16,11 @@ From the repository root `make test` and `make coverage` work with GNU make (Lin
 
 | Group | Files | Result on the last run | What it covers |
 | --- | --- | --- | --- |
-| C tests of pure code, `lib/` and two tools | `tests/test_*.c`, 18 programs | 3072 assertions, 0 failures | `driver/h4frame.c` (framing, resynchronisation, limits, accept mask, idle drop); `lib/bthci.c` (command and event encoding, decoding); `lib/btaddr.c` (parse, format, default-address test, address from the board serial); `lib/hcd.c` (patch file validation, subversion to file name); `lib/btplan.c` (address decision); `lib/btuart*.c` (tty line, command exchange, trace, error and timeout paths, injected I/O faults, against a radio simulated on a pseudo-terminal); `lib/btbringup*.c` and `lib/btpatchfile.c` (every step and every failure of the bring-up, including a full patch file); `lib/btboard.c` (board serial from the `ofwdump` text, tty unit, `dev.uart.N.rclk`, against stand-in `ofwdump` and `sysctl` programs on `PATH`); `tools/rpibtfw.c` and `tools/rpibtprobe.c` run in child processes against the simulated radio (prose output as before, `-q` key=value output, `-S auto`, `-c`, the refusal of a speed above 115200 while `rclk` is 0 with nothing sent to the radio, every failing stage and exit code) |
+| C tests of pure code, `lib/` and two tools | `tests/test_*.c`, 19 programs | 3599 assertions, 0 failures | `driver/h4frame.c` (framing, resynchronisation, limits, accept mask, idle drop); `driver/pl011regs.c` (PL011 register snapshot: baud from the divisor, findings, text and its longest form, truncation); `lib/bthci.c` (command and event encoding, decoding); `lib/btaddr.c` (parse, format, default-address test, address from the board serial); `lib/hcd.c` (patch file validation, subversion to file name); `lib/btplan.c` (address decision); `lib/btuart*.c` (tty line, command exchange, trace, error and timeout paths, injected I/O faults, against a radio simulated on a pseudo-terminal); `lib/btbringup*.c` and `lib/btpatchfile.c` (every step and every failure of the bring-up, including a full patch file); `lib/btboard.c` (board serial from the `ofwdump` text, tty unit, `dev.uart.N.rclk`, against stand-in `ofwdump` and `sysctl` programs on `PATH`); `tools/rpibtfw.c` and `tools/rpibtprobe.c` run in child processes against the simulated radio (prose output as before, `-q` key=value output, `-S auto`, `-c`, the refusal of a speed above 115200 while `rclk` is 0 with nothing sent to the radio, every failing stage and exit code) |
 | Shell tests | `tests/sh/test_*.sh` | 329 checks, 0 failures | `tools/fetch-firmware.sh` (43: verify, copy, download, bad sums, partial files); `tools/firmware.list` against the files in `firmware/` (19); `rc.d/rpibt` with stub programs (stage order, speed check before the power cycle, `-S auto`, undo in reverse, Pi 4 flags, stale stack, no power pin, fixed address, already running, stop, status); `tools/radio-test.sh` with stub commands (156: order of steps per stage, arguments from every variable, summary fields, failing step at each stage, refusals, `-k`, `MISMATCH`, signals, log written ahead of each step); the top-level and `tools/` Makefiles under BSD make, dry run (66: install and uninstall paths with `DESTDIR`, `PREFIX`, `MODDIR`, `MANDIR` moved, help text); the root `GNUmakefile` under GNU make (8: `test` and `coverage` run `-C tests`, other targets refused, help text). The BSD part was not run on the Linux host, which has no `bmake` |
-| FreeBSD-only code on stubs | `tests/stub/` | 1030 assertions, 0 failures | `tools/rpibtpower.c` on a stub `libgpio` (121); `tools/rpibtattach.c` and `tools/rpibtlink.c` on a stub `libnetgraph`, `libutil` and `kldload` (215); the `ng_h4` node (`driver/ng_h4.c`, `ng_h4_data.c`, `ng_h4_msg.c`) on a kernel shim (694: hooks, receive and transmit paths, counters, control messages, lifetime) |
+| FreeBSD-only code on stubs | `tests/stub/` | 1273 assertions, 0 failures | `tools/rpibtpower.c` on a stub `libgpio` (121); `tools/rpibtattach.c` and `tools/rpibtlink.c` on a stub `libnetgraph`, `libutil` and `kldload` (215); the `ng_h4` node (`driver/ng_h4.c`, `ng_h4_data.c`, `ng_h4_msg.c`) on a kernel shim (694: hooks, receive and transmit paths, counters, control messages, lifetime); the diagnostic module `driver/rpibtuart.c` on its own kernel shim, `tests/stub/uartkern/` (243: device lookup and refusals, registers read under the lock and never DR, firmware queries and their errors, the power-on write, module events) |
 
-Line coverage is measured per source file: 100% of the lines of each of the 20 files (12 in `driver/h4frame.c` and `lib/`, 2 host-built tools, 6 FreeBSD-only files on stubs). The host-built files also have the limit enforced by `make coverage` (100% for `h4frame`, `bthci`, `btaddr`, `hcd`, `btplan`; 98% for the rest, `btboard`, `rpibtfw` and `rpibtprobe` included); the stub coverage run enforces 98%.
+Line coverage is measured per source file: 100% of the lines of each of the 22 files (13 in `driver/h4frame.c`, `driver/pl011regs.c` and `lib/`, 2 host-built tools, 7 FreeBSD-only files on stubs). The host-built files also have the limit enforced by `make coverage` (100% for `h4frame`, `pl011regs`, `bthci`, `btaddr`, `hcd`, `btplan`; 98% for the rest, `btboard`, `rpibtfw` and `rpibtprobe` included); the stub coverage run enforces 98%.
 
 What the host tests do not prove:
 
@@ -91,6 +91,20 @@ The FreeBSD loader's prompt is on the PL011 (the stock boot prints `Booting [/bo
 
 Left on the board: `/boot/msdos/overlays/rpibt-miniuart.dtbo` (unused while no `dtoverlay=` line names it) and `/boot/msdos/config.txt.rpibt-mini` (the configuration above). `config.txt` is the stock file.
 
+## 2c. Next board session: why the PL011 sends nothing (not run)
+
+Settles U12 and U13 of [uart-speed.md](uart-speed.md) section 6 with the diagnostic module `rpibtuart` (section 5c there). Needs the owner's consent for the `config.txt` change and for loading a module. Built on the Zero 2 W with `-Werror` against its `/usr/src/sys`; never loaded.
+
+1. Route B with the clock overlay, as in section 2a: `cp /boot/msdos/config.txt.rpibt-pl011 /boot/msdos/config.txt` (stock copy in `config.txt.rpibt-bak`), reboot. Check `sysctl kern.console` names `ttyu1` and `dev.uart.0.rclk` is 48000000.
+2. Build and load: `cd driver/rpibtuart && make && kldload ./rpibtuart.ko`.
+3. Before any open: `sysctl hw.rpibtuart.regs hw.rpibtuart.fw`. Note `fw.power`, `ibrd`, `cr`.
+4. Radio on and one exchange: `rpibtpower -f /dev/gpioc0 -p 42 -R /dev/gpioc0 -r 31 cycle`, then `rpibtprobe -d /dev/cuau0` (expected to time out as before).
+5. Right after, twice one second apart: `sysctl hw.rpibtuart.regs`. Reading: `ibrd=26 fbrd=2` and `uarten=1 txe=1` confirm FreeBSD's settings (rows 1 and 2 of section 5b); `txfe=0` in both reads with `txpend` means bytes are stuck in the FIFO; `txfe=1` means they left it.
+6. If step 3 showed `fw.power=... on=0`: `sysctl hw.rpibtuart.poweron=1`, then `sysctl hw.rpibtuart.fw` and steps 4 and 5 again. Bytes leaving now is the workaround of [uart-speed.md](uart-speed.md) section 7.
+7. `kldunload rpibtuart`, `rpibtpower ... off`, restore `config.txt` from `config.txt.rpibt-bak`, reboot.
+
+Record for each step the full sysctl output; the line `findings=` is the short answer.
+
 ## 3. Not run yet
 
 Nothing has run against the real radio. Each row is one board session still needed.
@@ -102,7 +116,8 @@ Nothing has run against the real radio. Each row is one board session still need
 | First HCI exchange: `rpibtprobe` at 115200, the RTS question (U6 in [hardware.md](hardware.md)) | the owner at the board; the two rows above |
 | Patch load on the chip: `rpibtfw`, version before and after, which file the reported subversion selects, name string, default address | as above |
 | The real radio behind `ng_h4`: `hccontrol read_bd_addr`, node counters, error counters under real traffic | as above |
-| Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0, so a change through termios does nothing there and the UART keeps the speed the boot firmware set |
+| PL011 transmit under route B: register snapshot and firmware power state (section 2c) | the owner at the board; consent to change `config.txt` and to load `rpibtuart` |
+| Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set |
 | Inquiry | as above and a second Bluetooth device in range |
 | `l2ping` | as above and a second Bluetooth device that answers |
 | Pairing | as above and a second Bluetooth device |
