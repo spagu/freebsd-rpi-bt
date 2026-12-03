@@ -16,8 +16,7 @@ mktmp
 
 P="rpibtpower -f /dev/gpioc0 -p 42"
 PROBE="rpibtprobe -d /dev/cuau0 -s 115200"
-OFW="ofwdump -P serial-number /"
-FW="rpibtfw -d /dev/cuau0 -s 115200 -D /usr/local/share/rpibt/firmware -S $SERIAL"
+FW="rpibtfw -d /dev/cuau0 -s 115200 -D /usr/local/share/rpibt/firmware -S auto"
 ATT="rpibtattach -d /dev/cuau0 -s 115200 -n ubt8 -p $PIDF"
 lines() { printf '%s\n' "$@"; }
 calls() { grep -v '^sync\|^sysctl' "$LOG"; }
@@ -47,30 +46,30 @@ _addr=-
 failCase "probe fails" power probe -/- "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$P off"
 reset; : > "$WORK/fail.rpibtfw"
 _addr=43:43:b0:12:34:56
-failCase "patch fails" probe patch 0x2209/- "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" "$P off"
+failCase "patch fails" probe patch 0x2209/- "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$FW" "$P off"
 reset; : > "$WORK/fail.rpibtattach"
 _addr=b8:27:eb:12:34:56 _ms=612
-failCase "attach fails" patch attach 0x2209/0x4106 "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" \
+failCase "attach fails" patch attach 0x2209/0x4106 "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$FW" \
     "$KS" "kldload ng_h4" "$ATT" "$P off" "kldunload ng_h4"
 reset; : > "$WORK/fail.kldload"
-failCase "module load fails" patch module-load 0x2209/0x4106 "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" \
+failCase "module load fails" patch module-load 0x2209/0x4106 "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$FW" \
     "$KS" "kldload ng_h4" "$P off"
 reset; echo 'no such node' > "$WORK/out.ngctl.1"; echo 'no such node' > "$WORK/out.ngctl.2"
-failCase "counters not parsable" patch counters-parse 0x2209/0x4106 "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" \
+failCase "counters not parsable" patch counters-parse 0x2209/0x4106 "rx=- tx=-" "$P cycle" "$P status" "$PROBE" "$FW" \
     "$KS" "kldload ng_h4" "$ATT" "ngctl info ubt8:" "ngctl msg ubt8: get_stat" "rpibtattach: SIGTERM" "$P off" \
     "kldunload ng_h4"
 _err=0
 reset; : > "$WORK/fail.service.onestart"
-failCase "stack start fails" attach stack-start 0x2209/0x4106 "rx=10 tx=10" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" \
+failCase "stack start fails" attach stack-start 0x2209/0x4106 "rx=10 tx=10" "$P cycle" "$P status" "$PROBE" "$FW" \
     "$KS" "kldload ng_h4" "$ATT" "ngctl info ubt8:" "ngctl msg ubt8: get_stat" "service bluetooth onestart ubt8" \
     "service bluetooth onestop ubt8" "rpibtattach: SIGTERM" "$P off" "kldunload ng_h4"
 reset; : > "$WORK/fail.hccontrol.read_bd_addr"
-failCase "read_bd_addr fails" attach read-bd-addr 0x2209/0x4106 "rx=10 tx=10" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" \
+failCase "read_bd_addr fails" attach read-bd-addr 0x2209/0x4106 "rx=10 tx=10" "$P cycle" "$P status" "$PROBE" "$FW" \
     "$KS" "kldload ng_h4" "$ATT" "ngctl info ubt8:" "ngctl msg ubt8: get_stat" "service bluetooth onestart ubt8" \
     "hccontrol -n ubt8hci read_bd_addr" "service bluetooth onestop ubt8" "rpibtattach: SIGTERM" "$P off" \
     "kldunload ng_h4"
 reset; : > "$WORK/fail.service.onestop"
-failCase "stack stop fails, the rest is still undone" stack stack-stop 0x2209/0x4106 "rx=20 tx=20" "$P cycle" "$P status" "$PROBE" "$OFW" "$FW" \
+failCase "stack stop fails, the rest is still undone" stack stack-stop 0x2209/0x4106 "rx=20 tx=20" "$P cycle" "$P status" "$PROBE" "$FW" \
     "$KS" "kldload ng_h4" "$ATT" "ngctl info ubt8:" "ngctl msg ubt8: get_stat" "service bluetooth onestart ubt8" \
     "hccontrol -n ubt8hci read_bd_addr" "hccontrol -n ubt8hci read_local_version_information" "ngctl msg ubt8: get_stat" \
     "service bluetooth onestop ubt8" "rpibtattach: SIGTERM" "$P off" "kldunload ng_h4"

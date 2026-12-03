@@ -13,11 +13,21 @@
 .Fl d Ar tty
 .Op Fl f Ar file | Fl D Ar dir
 .Op Fl a Ar addr
-.Op Fl S Ar serial
+.Op Fl S Ar serial | Cm auto
 .Op Fl s Ar speed
 .Op Fl z
 .Op Fl n
 .Op Fl v
+.Op Fl q
+.Nm
+.Fl c
+.Fl d Ar tty
+.Fl s Ar speed
+.Op Fl q
+.Nm
+.Fl n
+.Fl f Ar file
+.Op Fl q
 .Sh DESCRIPTION
 The
 .Nm
@@ -71,8 +81,14 @@ The default is
 Write this address,
 .Ar xx:xx:xx:xx:xx:xx ,
 unless the radio already has it.
-.It Fl S Ar serial
+.It Fl S Ar serial | Cm auto
 The board's serial number.
+.Cm auto
+asks the node tree for it (the string
+.Dq ofwdump -P serial-number /
+prints); a board without one is treated as if
+.Fl S
+was not given.
 When the radio reports one of the default addresses of the patch files and
 no
 .Fl a
@@ -82,6 +98,18 @@ serial, each XORed with 0xaa, after the prefix
 .It Fl s Ar speed
 Final line speed in bit/s, 1 to 4000000.
 No speed change is made when this is absent or 115200.
+A speed above 115200 is refused, before the line is opened, when
+.Dq sysctl dev.uart.N.rclk
+of the tty (N from
+.Pa /dev/cuauN
+or
+.Pa /dev/ttyuN )
+is 0: the PL011 then gets no baud clock, the radio would switch and the host
+would stay at the old speed.
+See
+.Pa docs/uart-speed.md .
+A tty that is not a numbered UART, or a clock that cannot be read, is not
+a reason to refuse.
 .It Fl z
 Send Set Sleep Mode with the mode 0.
 .It Fl n
@@ -89,8 +117,54 @@ Check only: read the file given with
 .Fl f ,
 validate it, print its record count and size, and send nothing.
 The radio is not touched.
+.It Fl c
+Check only: say whether the line can run at the speed given with
+.Fl s ,
+by the rule above, and send nothing.
+Needs
+.Fl d
+and
+.Fl s .
 .It Fl v
 Print every packet in hex on standard error.
+.It Fl q
+Print
+.Ar key Ns = Ns Ar value
+lines, one per line, instead of prose; errors still go to standard error.
+After a bring-up:
+.Li result ,
+.Li lmpSubversionBefore ,
+.Li hciRevisionBefore ,
+.Li lmpSubversionAfter ,
+.Li hciRevisionAfter ,
+.Li recordsSent ,
+.Li address
+and
+.Li timeMs .
+After a failure:
+.Li result=failed ,
+.Li stage ,
+.Li record
+and
+.Li error .
+With
+.Fl n :
+.Li result ,
+.Li file ,
+.Li records
+and
+.Li bytes .
+With
+.Fl c :
+.Li result
+and
+.Li speed .
+A refused speed gives
+.Li result=refused ,
+.Li reason=noBaudClock ,
+.Li speed
+and
+.Li rclk=0 .
 .El
 .Pp
 With neither
@@ -115,6 +189,8 @@ The codes are
 for a tty error,
 .Dv EX_USAGE
 for a bad argument,
+.Dv EX_CONFIG
+for a speed the UART cannot run (nothing is sent),
 .Dv EX_NOINPUT
 and
 .Dv EX_DATAERR
@@ -137,6 +213,16 @@ rpibtfw -d /dev/cuau0 -a b8:27:eb:12:34:56
 Leave the address to the board's serial number:
 .Bd -literal -offset indent
 rpibtfw -d /dev/cuau0 -S 0123456789abcdef
+.Ed
+.Pp
+Let the board's serial number decide the address:
+.Bd -literal -offset indent
+rpibtfw -d /dev/cuau0 -S auto
+.Ed
+.Pp
+Ask a script-friendly question:
+.Bd -literal -offset indent
+rpibtfw -c -q -d /dev/cuau0 -s 921600
 .Ed
 .Sh SEE ALSO
 .Xr rpibt 8 ,

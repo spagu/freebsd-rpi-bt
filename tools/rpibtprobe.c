@@ -54,11 +54,14 @@
 
 static void usage(void) __attribute__((noreturn));
 
+/* -q: key=value lines (camelCase keys, one per line) instead of prose. */
+static int quiet;
+
 /* Print the option summary and leave with EX_USAGE. */
 static void
 usage(void)
 {
-	fprintf(stderr, "usage: rpibtprobe -d tty [-s speed] [-v]\n");
+	fprintf(stderr, "usage: rpibtprobe -d tty [-s speed] [-v] [-q]\n");
 	exit(EX_USAGE);
 }
 
@@ -76,8 +79,10 @@ exitCode(int err)
 
 /* Report a failed step on stderr, naming the step; returns the exit code. */
 static int
-failStep(const struct btUart *u, const char *step, int err)
+failStep(const struct btUart *u, const char *step, const char *key, int err)
 {
+	if (quiet)
+		printf("%s=failed\n", key);
 	if (err == BT_ERR_STATUS)
 		warnx("%s: controller status 0x%02x", step, u->lastStatus);
 	else
@@ -107,9 +112,9 @@ probeReset(struct btUart *u)
 	err = btUartCommand(u, BT_HCI_RESET, NULL, 0, NULL, 0, NULL,
 	    ANSWER_MS);
 	if (err != BT_OK)
-		return (failStep(u, "HCI_Reset", err));
+		return (failStep(u, "HCI_Reset", "reset", err));
 	btSleepMs(RESET_WAIT_MS);
-	printf("reset:      ok\n");
+	printf(quiet ? "reset=ok\n" : "reset:      ok\n");
 	return (0);
 }
 
@@ -126,15 +131,25 @@ probeVersion(struct btUart *u)
 	err = btUartCommand(u, BT_HCI_READ_LOCAL_VERSION, NULL, 0, ret,
 	    sizeof(ret), &n, ANSWER_MS);
 	if (err != BT_OK)
-		return (failStep(u, "Read_Local_Version", err));
+		return (failStep(u, "Read_Local_Version", "version", err));
 	if (btHciVersionDecode(ret, n, &v) != 0)
-		return (failStep(u, "Read_Local_Version", BT_ERR_PROTO));
+		return (failStep(u, "Read_Local_Version", "version",
+		    BT_ERR_PROTO));
+	file = hcdFileForSubversion(v.lmpSubversion);
+	if (quiet) {
+		printf("hciVersion=%u\nhciRevision=0x%04x\n", v.hciVersion,
+		    v.hciRevision);
+		printf("lmpVersion=%u\nlmpSubversion=0x%04x\n", v.lmpVersion,
+		    v.lmpSubversion);
+		printf("company=0x%04x\npatch=%s\n", v.manufacturer,
+		    file != NULL ? file : "none");
+		return (0);
+	}
 	printf("hci:        version %u revision 0x%04x\n", v.hciVersion,
 	    v.hciRevision);
 	printf("lmp:        version %u subversion 0x%04x\n", v.lmpVersion,
 	    v.lmpSubversion);
 	printf("company:    0x%04x\n", v.manufacturer);
-	file = hcdFileForSubversion(v.lmpSubversion);
 	if (file != NULL)
 		printf("patch:      %s\n", file);
 	else
@@ -156,14 +171,18 @@ probeAddr(struct btUart *u)
 	err = btUartCommand(u, BT_HCI_READ_BD_ADDR, NULL, 0, ret, sizeof(ret),
 	    &n, ANSWER_MS);
 	if (err != BT_OK)
-		return (failStep(u, "Read_BD_ADDR", err));
+		return (failStep(u, "Read_BD_ADDR", "address", err));
 	if (n < 6)
-		return (failStep(u, "Read_BD_ADDR", BT_ERR_PROTO));
+		return (failStep(u, "Read_BD_ADDR", "address", BT_ERR_PROTO));
 	for (err = 0; err < 6; err++)
 		a.b[err] = ret[err];
 	btAddrFormat(&a, text);
-	printf("address:    %s%s\n", text,
-	    btAddrIsDefault(&a) ? " (default, no address of its own)" : "");
+	if (quiet)
+		printf("address=%s\naddressDefault=%d\n", text,
+		    btAddrIsDefault(&a));
+	else
+		printf("address:    %s%s\n", text, btAddrIsDefault(&a) ?
+		    " (default, no address of its own)" : "");
 	return (0);
 }
 
@@ -178,8 +197,8 @@ probeName(struct btUart *u)
 	err = btUartCommand(u, BT_HCI_READ_LOCAL_NAME, NULL, 0, ret,
 	    sizeof(ret), &n, ANSWER_MS);
 	if (err != BT_OK)
-		return (failStep(u, "Read_Local_Name", err));
-	printf("name:       ");
+		return (failStep(u, "Read_Local_Name", "name", err));
+	printf(quiet ? "name=" : "name:       ");
 	for (i = 0; i < n && ret[i] != '\0'; i++)
 		putchar(isprint(ret[i]) ? ret[i] : '?');
 	putchar('\n');
@@ -194,10 +213,13 @@ main(int argc, char **argv)
 	uint32_t speed = DEFAULT_SPEED;
 	int trace = 0, ch, err, rc = 0, r;
 
-	while ((ch = getopt(argc, argv, "d:s:v")) != -1) {
+	while ((ch = getopt(argc, argv, "d:qs:v")) != -1) {
 		switch (ch) {
 		case 'd':
 			tty = optarg;
+			break;
+		case 'q':
+			quiet = 1;
 			break;
 		case 's':
 			speed = parseSpeed(optarg);

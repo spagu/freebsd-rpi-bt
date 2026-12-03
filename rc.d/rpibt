@@ -10,7 +10,9 @@
 # rc.conf variables (defaults below):
 #   rpibt_enable           YES to start at boot
 #   rpibt_tty              the radio's UART, /dev/cuauN
-#   rpibt_speed            tty speed; 115200 = no speed change
+#   rpibt_speed            tty speed; 115200 = no speed change; a higher
+#                          one is refused (rpibtfw -c) while dev.uart.N.rclk
+#                          is 0
 #   rpibt_gpio_device      GPIO controller of the power line
 #   rpibt_power_pin        pin of the power line; empty = no power control
 #   rpibt_power_flags      extra rpibtpower flags, "-H -I" on the Pi 4
@@ -91,11 +93,16 @@ rpibt_stage_power()
 	rpibt_power cycle
 }
 
+# rpibt_stage_speed: refuse a speed above 115200 when the UART has no baud
+# clock (dev.uart.N.rclk is 0); rpibtfw -c asks, nothing is sent or powered.
+rpibt_stage_speed()
+{
+	"${rpibt_bindir}/rpibtfw" -c -d "${rpibt_tty}" -s "${rpibt_speed}"
+}
+
 # rpibt_stage_patch: load the patch file with rpibtfw.
 rpibt_stage_patch()
 {
-	local serial
-
 	set -- -d "${rpibt_tty}" -s "${rpibt_speed}"
 	if [ -n "${rpibt_firmware_file}" ]; then
 		set -- "$@" -f "${rpibt_firmware_file}"
@@ -105,12 +112,8 @@ rpibt_stage_patch()
 	if [ -n "${rpibt_bdaddr}" ]; then
 		set -- "$@" -a "${rpibt_bdaddr}"
 	else
-		# ofwdump prints the node, the property name, a hex dump
-		# and then the value as a quoted string: take that string.
-		serial=$(ofwdump -P serial-number / 2>/dev/null |
-		    sed -n "s/^[[:space:]]*'\([0-9a-fA-F]\{1,\}\)'[[:space:]]*\$/\1/p" |
-		    head -n 1)
-		[ -z "${serial}" ] || set -- "$@" -S "${serial}"
+		# The board serial number, looked up by rpibtfw itself.
+		set -- "$@" -S auto
 	fi
 	"${rpibt_bindir}/rpibtfw" "$@"
 }
@@ -162,13 +165,16 @@ rpibt_unwind()
 # undoes the rest and fails the start.
 rpibt_start()
 {
-	local stage
+	local stage stages="power patch attach stack"
 
 	if [ -n "$(check_pidfile "${pidfile}" "${rpibt_bindir}/rpibtattach")" ]; then
 		warn "rpibt: already running"
 		return 1
 	fi
-	for stage in power patch attach stack; do
+	# The speed check needs no radio: it runs before the power cycle, and
+	# only when a speed change is asked for.
+	[ "${rpibt_speed}" -le 115200 ] 2>/dev/null || stages="speed ${stages}"
+	for stage in ${stages}; do
 		if ! rpibt_stage_${stage}; then
 			warn "rpibt: stage ${stage} failed"
 			rpibt_unwind

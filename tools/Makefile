@@ -24,7 +24,8 @@ PROGS=		rpibtprobe rpibtfw rpibtpower rpibtattach
 # What each program really needs.
 COMMON=		bthci.c btuart.c btuartline.c btuartutil.c h4frame.c
 PROBE_SRCS=	rpibtprobe.c btaddr.c hcd.c ${COMMON}
-FW_SRCS=	rpibtfw.c btaddr.c btbringup.c btbringuptail.c btpatchfile.c \
+FW_SRCS=	rpibtfw.c btaddr.c btboard.c btbringup.c btbringuptail.c \
+		btpatchfile.c \
 		btplan.c hcd.c ${COMMON}
 POWER_SRCS=	rpibtpower.c
 ATTACH_SRCS=	rpibtattach.c rpibtlink.c ${COMMON}
@@ -35,11 +36,12 @@ POWER_OBJS=	${POWER_SRCS:.c=.o}
 ATTACH_OBJS=	${ATTACH_SRCS:.c=.o}
 ALL_OBJS=	${PROBE_OBJS} ${FW_OBJS} ${POWER_OBJS} ${ATTACH_OBJS}
 
-LIB_SRCS=	bthci.c btaddr.c btuart.c btuartline.c btuartutil.c \
+LIB_SRCS=	bthci.c btaddr.c btboard.c btuart.c btuartline.c btuartutil.c \
 		btbringup.c btbringuptail.c btpatchfile.c btplan.c hcd.c
 TOOL_SRCS=	rpibtprobe.c rpibtfw.c rpibtpower.c rpibtattach.c rpibtlink.c
 
-HDRS=		${LIBDIR}/bthci.h ${LIBDIR}/btaddr.h ${LIBDIR}/btuart.h \
+HDRS=		${LIBDIR}/bthci.h ${LIBDIR}/btaddr.h ${LIBDIR}/btboard.h \
+		${LIBDIR}/btuart.h \
 		${LIBDIR}/btuartint.h ${LIBDIR}/btbringup.h \
 		${LIBDIR}/btbringupint.h ${LIBDIR}/btplan.h ${LIBDIR}/hcd.h \
 		${DRVDIR}/h4frame.h ${DRVDIR}/ng_h4.h ${.CURDIR}/rpibtlink.h

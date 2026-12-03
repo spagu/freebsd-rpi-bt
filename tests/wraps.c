@@ -29,6 +29,7 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
@@ -44,6 +45,7 @@ int __real_poll(struct pollfd *, nfds_t, int);
 int __real_tcsetattr(int, int, const struct termios *);
 int __real_tcflush(int, int);
 int __real_cfsetspeed(struct termios *, speed_t);
+FILE *__real_popen(const char *, const char *);
 void *__real_malloc(size_t);
 void *__real_realloc(void *, size_t);
 
@@ -134,4 +136,14 @@ __wrap_realloc(void *p, size_t n)
 		return (NULL);
 	}
 	return (__real_realloc(p, n));
+}
+
+FILE *
+__wrap_popen(const char *cmd, const char *mode)
+{
+	if (fault.popenFail) {
+		errno = EMFILE;
+		return (NULL);
+	}
+	return (__real_popen(cmd, mode));
 }

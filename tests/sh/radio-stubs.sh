@@ -16,7 +16,6 @@ BIN=$WORK/bin
 LOG=$WORK/log
 RLOG=$WORK/radio.log
 PIDF=$WORK/rpibt.pid
-SERIAL=0000000012AB34cd
 mkdir -p "$WORK/tmp"
 
 toolbox "$BIN" sed head tail cat rm touch sleep dirname tr grep mktemp date uname
@@ -29,7 +28,7 @@ while :; do sleep 0.1; done
 DAEMON
 
 for c in rpibtpower rpibtprobe rpibtfw rpibtattach service hccontrol ngctl \
-    kldload kldunload kldstat sysctl sync ofwdump; do
+    kldload kldunload kldstat sysctl sync; do
 	cat > "$BIN/$c" <<STUB
 #!/bin/sh
 c=$c
@@ -86,9 +85,6 @@ hccontrol)
 	read_bd_addr) printf 'BD_ADDR: b8:27:eb:12:34:56\nStatus: No error [00]\n' ;;
 	*) printf 'Status: No error [00]\nHCI version: 0x6\nLMP subversion: 0x4106\n' ;;
 	esac ;;
-ofwdump)
-	printf 'Node 0x48: \n  serial-number:\n    30 30 30 30 \n'
-	printf "    '%s'\n" "$SERIAL" ;;
 esac
 exit
 STUB

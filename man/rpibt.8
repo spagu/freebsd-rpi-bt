@@ -88,6 +88,11 @@ The default is
 .It Va rpibt_speed
 Line speed in bit/s.
 115200, the default, means no speed change.
+A higher speed is checked first, with
+.Dq rpibtfw -c ,
+before the radio is powered: the start fails when
+.Dq sysctl dev.uart.N.rclk
+of the tty is 0, because the PL011 then cannot follow a speed change.
 Passed to
 .Xr rpibtfw 8
 and

@@ -22,6 +22,7 @@
 # (../driver/ng_h4.ko; "ng_h4" from /boot/modules if the file is absent),
 # RPIBT_PIDFILE /var/run/rpibt.pid, RPIBT_ALLOW_CONSOLE=1 to use the
 # console's UART.  Never edits config.txt or any boot file.
+# The serial number for the address rule is found by rpibtfw (-S auto).
 # Parsed output formats: docs/testing.md, "On-board test script".
 
 set -u
@@ -96,10 +97,8 @@ fwArgs() {
 		fwArgList="$fwArgList -a $bdaddr"
 		return
 	fi
-	serial=$(ofwdump -P serial-number / 2>/dev/null |
-	    sed -n "s/^[[:space:]]*'\([0-9a-fA-F]\{1,\}\)'[[:space:]]*\$/\1/p" |
-	    head -n 1)
-	[ -z "$serial" ] || fwArgList="$fwArgList -S $serial"
+	# The board serial number: rpibtfw looks it up itself.
+	fwArgList="$fwArgList -S auto"
 }
 
 stagePower() {

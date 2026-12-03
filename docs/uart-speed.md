@@ -43,6 +43,8 @@ The divisor is written only when `bas->rclk != 0 && baudrate != 0`: `baud = rclk
 
 Side effects **[F]**: every first open rewrites the divisor, at 9600 unless the program or the console sets another speed (`kern/tty.c:316-323`; console tty starts at `UART_IOCTL_BAUD`, which this driver answers 115200 (`uart_dev_pl011.c:461-463`, `uart_core.c:659-663`, `uart_tty.c:432`)). A `tcsetattr` reaches `param` only if flags or speeds changed (`kern/tty.c:1778-1783`). `ispeed != ospeed` is `EINVAL` (`uart_tty.c:268`).
 
+**The tools refuse instead.** `rpibtfw` reads `sysctl dev.uart.N.rclk` of the tty (N from `cuauN` or `ttyuN`) before it opens the line and refuses a speed above 115200 while it is 0: message on standard error, exit status `EX_CONFIG`, nothing sent to the radio, nothing changed on the line. `rpibtfw -c -d tty -s speed` asks the same without a radio, and `rc.d/rpibt` runs it before the power cycle when `rpibt_speed` is above 115200. A tty that is not a numbered UART, or an unreadable value, is not refused. Checked by host tests against a stand-in `sysctl`; not run on a board.
+
 **Read-back cannot tell.** `TIOCGETA` returns the stored termios (`kern/tty.c:1742-1744`), stored after `param` returned 0 (`:1784-1792`) **[F]**. With `rclk` 0 the speed does not change and `tcgetattr` still shows the new one. The only check is `sysctl dev.uart.N.rclk` non-zero **[F]**.
 
 ## 2. The speed when FreeBSD never writes the divisor

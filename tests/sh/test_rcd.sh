@@ -5,7 +5,7 @@
 #
 # rc.d/rpibt under a fake rc.subr.  The script is copied and its one
 # ". /etc/rc.subr" line points at the fake (rc.d/rpibt itself is not
-# changed).  rpibtpower, rpibtfw, rpibtattach, service, ofwdump and ngctl
+# changed).  rpibtpower, rpibtfw, rpibtattach, service and ngctl
 # are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
 # work directory makes a stub fail.  Everything goes into one ordered log.
 #   sh tests/sh/test_rcd.sh
@@ -15,11 +15,10 @@ NAME=rc.d/rpibt
 mktmp
 BIN=$WORK/bin
 LOG=$WORK/log
-SERIAL=0000000012AB34cd
 FW=/usr/local/share/rpibt/firmware
 
-toolbox "$BIN" sed head cat rm
-for c in rpibtpower rpibtfw rpibtattach service ofwdump ngctl; do
+toolbox "$BIN" sed cat rm
+for c in rpibtpower rpibtfw rpibtattach service ngctl; do
 	cat > "$BIN/$c" <<STUB
 #!/bin/sh
 echo "$c \$*" >> "$LOG"
@@ -29,9 +28,6 @@ done
 [ ! -e "$WORK/fail.$c" ] || exit 1
 case $c in
 rpibtattach) : > "$WORK/running" ;;
-ofwdump) # the layout ofwdump prints on a board
-	printf 'Node 0x48: \n  serial-number:\n    30 30 30 30 30 30 30 30 61 62 63 64 00 \n'
-	printf "    '%s'\n" "$SERIAL" ;;
 esac
 exit 0
 STUB
@@ -78,14 +74,14 @@ lines() { printf '%s\n' "$@"; }
 # No stale stack by default: "ngctl info <node>hci:" fails.
 reset() { rm -f "$WORK"/fail.* "$WORK/running"; : > "$WORK/fail.ngctl.info"; }
 POWER="rpibtpower -f /dev/gpioc0 -p 42"
-FW1="rpibtfw -d /dev/cuau0 -s 115200 -D $FW -S $SERIAL"
+FW1="rpibtfw -d /dev/cuau0 -s 115200 -D $FW -S auto"
 ATT="rpibtattach -d /dev/cuau0 -s 115200 -n ubt8 -p /var/run/rpibt.pid"
 
 reset; conf
 runRc start
 expectStatus "start, defaults" 0 "$rc"
 expectEq "start, defaults: stages in order" "$(lines \
-    "$POWER cycle" "ofwdump -P serial-number /" "$FW1" "$ATT" \
+    "$POWER cycle" "$FW1" "$ATT" \
     "ngctl info ubt8hci:" "service bluetooth onestart ubt8" "info: rpibt: ubt8 is up")" "$(cat "$LOG")"
 
 # A stack left by a link that died is removed before the new one starts.
@@ -93,7 +89,7 @@ reset; rm -f "$WORK/fail.ngctl.info"; conf
 runRc start
 expectStatus "start over a stale stack" 0 "$rc"
 expectEq "start over a stale stack: old stack stopped first" "$(lines \
-    "$POWER cycle" "ofwdump -P serial-number /" "$FW1" "$ATT" \
+    "$POWER cycle" "$FW1" "$ATT" \
     "ngctl info ubt8hci:" "service bluetooth onestop ubt8" \
     "service bluetooth onestart ubt8" "info: rpibt: ubt8 is up")" "$(cat "$LOG")"
 
@@ -103,6 +99,7 @@ reset; conf rpibt_gpio_device=/dev/gpioc1 rpibt_power_pin=0 "rpibt_power_flags=\
 runRc start
 expectStatus "start, Pi 4 flags" 0 "$rc"
 expectEq "start, Pi 4 flags: arguments" "$(lines \
+    "rpibtfw -c -d /dev/cuau1 -s 921600" \
     "rpibtpower -f /dev/gpioc1 -p 0 -H -I -R /dev/gpioc0 -r 14 cycle" \
     "rpibtfw -d /dev/cuau1 -s 921600 -f /fw/x.hcd -a b8:27:eb:12:34:56" \
     "rpibtattach -d /dev/cuau1 -s 921600 -n ubt3 -p /var/run/rpibt.pid" \
@@ -111,19 +108,36 @@ expectEq "start, Pi 4 flags: arguments" "$(lines \
 reset; conf rpibt_rts_gpio_device=/dev/gpioc2 rpibt_rts_pin=7 rpibt_firmware_dir=/d
 runRc start
 expectIn "rts device and pin" "$LOG" "$POWER -R /dev/gpioc2 -r 7 cycle"
-expectIn "firmware dir" "$LOG" "-D /d -S $SERIAL"
+expectIn "firmware dir" "$LOG" "-D /d -S auto"
 
 reset; conf rpibt_power_pin=
 runRc start
 expectNotIn "no power pin: no rpibtpower" "$LOG" rpibtpower
 expectStatus "no power pin" 0 "$rc"
 
-reset; conf
-: > "$WORK/fail.ofwdump"
+# A fixed address: no serial lookup is asked for.
+reset; conf rpibt_bdaddr=b8:27:eb:12:34:56
 runRc start
-expectIn "no serial: patch without -S" "$LOG" "rpibtfw -d /dev/cuau0 -s 115200 -D $FW"
-expectNotIn "no serial: no -S" "$LOG" " -S "
-expectStatus "no serial still starts" 0 "$rc"
+expectNotIn "bdaddr: no -S" "$LOG" " -S "
+
+# A speed above 115200 is checked first, before the radio is powered.
+reset; conf rpibt_speed=921600
+runRc start
+expectStatus "speed above 115200" 0 "$rc"
+expectEq "speed above 115200: checked before the power cycle" \
+    "rpibtfw -c -d /dev/cuau0 -s 921600" "$(head -n 1 "$LOG")"
+reset; conf rpibt_speed=921600
+: > "$WORK/fail.rpibtfw.-c"
+runRc start
+expectStatus "speed refused" 1 "$rc"
+expectEq "speed refused: nothing powered, nothing to undo" "$(lines \
+    "rpibtfw -c -d /dev/cuau0 -s 921600" "warn: rpibt: stage speed failed")" "$(cat "$LOG")"
+reset; conf rpibt_speed=115200
+runRc start
+expectNotIn "default speed: no check" "$LOG" "rpibtfw -c"
+reset; conf rpibt_speed=fast
+runRc start
+expectIn "speed that is no number is left to rpibtfw -c" "$LOG" "rpibtfw -c -d /dev/cuau0 -s fast"
 
 # Failing stages: reported by name, undone in reverse, powered off at the end.
 reset; conf
@@ -138,7 +152,7 @@ reset; conf
 runRc start
 expectStatus "patch stage fails" 1 "$rc"
 expectEq "patch stage: reported, powered off" "$(lines "$POWER cycle" \
-    "ofwdump -P serial-number /" "$FW1" "warn: rpibt: stage patch failed" \
+    "$FW1" "warn: rpibt: stage patch failed" \
     "$POWER off")" "$(cat "$LOG")"
 
 reset; conf
@@ -146,7 +160,7 @@ reset; conf
 runRc start
 expectStatus "attach stage fails" 1 "$rc"
 expectEq "attach stage: reported, powered off" "$(lines "$POWER cycle" \
-    "ofwdump -P serial-number /" "$FW1" "$ATT" "warn: rpibt: stage attach failed" \
+    "$FW1" "$ATT" "warn: rpibt: stage attach failed" \
     "$POWER off")" "$(cat "$LOG")"
 
 reset; conf
@@ -154,7 +168,7 @@ reset; conf
 runRc start
 expectStatus "stack stage fails" 1 "$rc"
 expectEq "stack stage: undone in reverse" "$(lines "$POWER cycle" \
-    "ofwdump -P serial-number /" "$FW1" "$ATT" "ngctl info ubt8hci:" "service bluetooth onestart ubt8" \
+    "$FW1" "$ATT" "ngctl info ubt8hci:" "service bluetooth onestart ubt8" \
     "warn: rpibt: stage stack failed" "service bluetooth onestop ubt8" \
     "kill -TERM 4242" "wait_for_pids 4242" "$POWER off")" "$(cat "$LOG")"
 

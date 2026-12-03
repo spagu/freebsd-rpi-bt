@@ -50,6 +50,7 @@ struct faultPlan {
 	struct faultSpec tcsetattr, tcflush, cfsetspeed, rd, wr, poll;
 	size_t mallocSize;	/* malloc of exactly this size fails */
 	size_t reallocSize;	/* realloc to exactly this size fails */
+	int popenFail;		/* popen fails */
 };
 
 extern struct faultPlan fault;

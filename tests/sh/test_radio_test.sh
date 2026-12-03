@@ -17,7 +17,7 @@ mktmp
 P="rpibtpower -f /dev/gpioc0 -p 42"
 FWD=/usr/local/share/rpibt/firmware
 PROBE="rpibtprobe -d /dev/cuau0 -s 115200"
-FW="rpibtfw -d /dev/cuau0 -s 115200 -D $FWD -S $SERIAL"
+FW="rpibtfw -d /dev/cuau0 -s 115200 -D $FWD -S auto"
 ATT="rpibtattach -d /dev/cuau0 -s 115200 -n ubt8 -p $PIDF"
 lines() { printf '%s\n' "$@"; }
 calls() { grep -v '^sync\|^sysctl' "$LOG"; }
@@ -38,14 +38,14 @@ expectEq "probe: summary parsed from rpibtprobe" "cycle 1: stage=probe result=ok
 
 reset
 run -s patch
-expectEq "patch: steps" "$(lines "$P cycle" "$P status" "$PROBE" "ofwdump -P serial-number /" "$FW" "$P off")" "$(calls)"
+expectEq "patch: steps" "$(lines "$P cycle" "$P status" "$PROBE" "$FW" "$P off")" "$(calls)"
 expectEq "patch: summary parsed from rpibtfw" "cycle 1: stage=patch result=ok version=0x2209/0x4106 addr=b8:27:eb:12:34:56 time_ms=612 rx=- tx=- errors=-" "$(summaryOf 1)"
 
 reset
 run -s attach
 expectStatus "stage attach" 0 "$rc"
 expectEq "attach: steps, undone in reverse, checked" "$(lines "$P cycle" "$P status" "$PROBE" \
-    "ofwdump -P serial-number /" "$FW" "kldstat -q -m ng_h4" "kldload ng_h4" "$ATT" \
+    "$FW" "kldstat -q -m ng_h4" "kldload ng_h4" "$ATT" \
     "ngctl info ubt8:" "ngctl msg ubt8: get_stat" "rpibtattach: SIGTERM" "$P off" \
     "kldunload ng_h4" "ngctl list" "kldstat -q -m ng_h4")" "$(calls)"
 expectEq "attach: summary with the counters" "cycle 1: stage=attach result=ok version=0x2209/0x4106 addr=b8:27:eb:12:34:56 time_ms=612 rx=10 tx=10 errors=0" "$(summaryOf 1)"
@@ -55,7 +55,7 @@ reset
 run
 expectStatus "default stage stack" 0 "$rc"
 expectEq "stack: steps, undone in reverse" "$(lines "$P cycle" "$P status" "$PROBE" \
-    "ofwdump -P serial-number /" "$FW" "kldstat -q -m ng_h4" "kldload ng_h4" "$ATT" \
+    "$FW" "kldstat -q -m ng_h4" "kldload ng_h4" "$ATT" \
     "ngctl info ubt8:" "ngctl msg ubt8: get_stat" "service bluetooth onestart ubt8" \
     "hccontrol -n ubt8hci read_bd_addr" "hccontrol -n ubt8hci read_local_version_information" \
     "ngctl msg ubt8: get_stat" "service bluetooth onestop ubt8" "rpibtattach: SIGTERM" \
@@ -96,13 +96,13 @@ reset
 setenv POWER_PIN ""; setenv FIRMWARE_DIR /d
 run -s patch
 expectNotIn "no power pin: no rpibtpower" "$LOG" rpibtpower
-expectIn "firmware dir" "$LOG" "-D /d -S $SERIAL"
+expectIn "firmware dir" "$LOG" "-D /d -S auto"
 expectStatus "no power pin" 0 "$rc"
 reset
-: > "$WORK/fail.ofwdump"
+setenv BDADDR b8:27:eb:12:34:56
 run -s patch
-expectNotIn "no serial: no -S" "$LOG" " -S "
-expectStatus "no serial still runs" 0 "$rc"
+expectNotIn "fixed address: no -S" "$LOG" " -S "
+expectStatus "fixed address" 0 "$rc"
 
 # Console and rc.d refusals come before anything is touched.
 reset

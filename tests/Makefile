@@ -14,6 +14,8 @@
 #   test_btbringup_file  unusable files, line switch, retry after a timeout
 #   test_btbringup_real  the real patch files of firmware/broadcom
 #   test_btpatchfile     lib/btpatchfile.c
+#   test_btboard         lib/btboard.c (serial text, tty unit, baud clock)
+#   test_tools           tools/rpibtfw.c, tools/rpibtprobe.c (-q, -S auto, speed refusal)
 #
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
 # inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).
@@ -34,11 +36,13 @@ LIBCFLAGS =	$(STD) -O0 -g --coverage $(INC)
 TESTCFLAGS =	$(STD) -O0 -g -DREPO_ROOT='"$(ROOT)"' $(INC)
 WRAP =		-Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=poll \
 		-Wl,--wrap=tcsetattr -Wl,--wrap=tcflush -Wl,--wrap=cfsetspeed \
-		-Wl,--wrap=malloc -Wl,--wrap=realloc
+		-Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=popen
 LDLIBS =		-lgcov -lpthread
 
 # Objects of the code under test, built once with coverage.
 PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o
+BOARD =		$(B)/btboard.o
+TOOLS =		$(B)/rpibtfw.o $(B)/rpibtprobe.o
 TTY =		$(B)/btuart.o $(B)/btuartline.o $(B)/btuartutil.o
 BRING =		$(B)/btbringup.o $(B)/btbringuptail.o $(B)/btpatchfile.o
 RADIO =		$(B)/fakeradio.o $(B)/fakeanswer.o $(B)/wraps.o
@@ -48,7 +52,8 @@ ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
 		$(B)/test_btuart $(B)/test_btuartfault $(B)/test_btuartline $(B)/test_btuartutil \
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
 		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
-		$(B)/test_btbringup_real $(B)/test_btpatchfile
+		$(B)/test_btbringup_real $(B)/test_btpatchfile \
+		$(B)/test_btboard $(B)/test_tools
 
 HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
 
@@ -63,7 +68,7 @@ test: $(ALL)
 coverage: test
 	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
-	    btbringuptail btpatchfile
+	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
 
 clean:
 	rm -rf $(B)
@@ -102,6 +107,17 @@ $(B)/btbringuptail.o: $(LIB)/btbringuptail.c $(LIB)/btbringup.h $(LIB)/btbringup
 $(B)/btpatchfile.o: $(LIB)/btpatchfile.c $(LIB)/btbringup.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btpatchfile.o $(LIB)/btpatchfile.c
+
+$(B)/btboard.o: $(LIB)/btboard.c $(LIB)/btboard.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btboard.o $(LIB)/btboard.c
+# The tools with main renamed, so that a test can call it in a child.
+$(B)/rpibtfw.o: $(ROOT)/tools/rpibtfw.c $(LIB)/btboard.h $(LIB)/btbringup.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -Dmain=rpibtfwMain -c -o $(B)/rpibtfw.o $(ROOT)/tools/rpibtfw.c
+$(B)/rpibtprobe.o: $(ROOT)/tools/rpibtprobe.c $(LIB)/btuart.h $(LIB)/hcd.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -Dmain=rpibtprobeMain -c -o $(B)/rpibtprobe.o $(ROOT)/tools/rpibtprobe.c
 
 # Test helpers, without coverage.
 $(B)/fakeradio.o: fakeradio.c fakeradio.h
@@ -163,3 +179,12 @@ $(B)/test_btbringup_real: test_btbringup_real.c $(HDRS) $(PURE) $(TTY) $(BRING) 
 $(B)/test_btpatchfile: test_btpatchfile.c $(HDRS) $(B)/btpatchfile.o $(RADIO)
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_btpatchfile test_btpatchfile.c $(B)/btpatchfile.o $(RADIO) $(B)/btaddr.o $(B)/bthci.o $(TTY) $(B)/h4frame.o $(WRAP) $(LDLIBS)
+$(B)/test_btboard: test_btboard.c testlib.h wraps.h $(B)/btboard.o $(B)/wraps.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btboard test_btboard.c $(B)/btboard.o $(B)/wraps.o $(WRAP) $(LDLIBS)
+$(B)/stubrun.o: stub/stubrun.c stub/stubrun.h
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -U_GNU_SOURCE -c -o $(B)/stubrun.o stub/stubrun.c
+$(B)/test_tools: test_tools.c $(HDRS) stub/stubrun.h $(PURE) $(TTY) $(BRING) $(BOARD) $(TOOLS) $(RADIO) $(B)/stubrun.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_tools test_tools.c $(PURE) $(TTY) $(BRING) $(BOARD) $(TOOLS) $(RADIO) $(B)/stubrun.o $(WRAP) $(LDLIBS)

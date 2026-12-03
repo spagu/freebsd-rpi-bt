@@ -37,19 +37,22 @@
 #include <unistd.h>
 
 #include "btaddr.h"
+#include "btboard.h"
 #include "btbringup.h"
 #include "btuart.h"
 #include "hcd.h"
 
 #define DEFAULT_DIR	"/usr/local/share/rpibt/firmware"
-#define LINE_SPEED	115200
+#define LINE_SPEED	BT_START_SPEED
 
 /* Print the usage line and exit. */
 static void
 usage(void)
 {
 	fprintf(stderr, "usage: rpibtfw -d tty [-f file | -D dir] [-a addr] "
-	    "[-S serial] [-s speed] [-z] [-n] [-v]\n");
+	    "[-S serial|auto] [-s speed] [-z] [-n] [-v] [-q]\n"
+	    "       rpibtfw -c -d tty -s speed [-q]\n"
+	    "       rpibtfw -n -f file [-q]\n");
 	exit(EX_USAGE);
 }
 
@@ -74,9 +77,53 @@ elapsedMs(const struct timespec *a, const struct timespec *b)
 	    (b->tv_nsec - a->tv_nsec) / 1000000);
 }
 
+/*
+ * Can the line run at speed?  The PL011 changes its divisor only when the
+ * kernel knows its baud clock (dev.uart.N.rclk, docs/uart-speed.md); with
+ * rclk 0 the speed command would be sent and the host never follow.  Refuse
+ * before anything touches the line.  A tty or clock that cannot be read is
+ * no reason to refuse.  EX_OK, or EX_CONFIG after naming the cause.
+ */
+static int
+checkSpeed(const char *tty, uint32_t speed, int quiet, unsigned long *rclk)
+{
+	*rclk = 1;
+	if (speed <= LINE_SPEED || btUartRclk(tty, rclk) != 0)
+		return (EX_OK);
+	if (!btSpeedNeedsClock(speed, *rclk))
+		return (EX_OK);
+	if (quiet)
+		printf("result=refused\nreason=noBaudClock\nspeed=%u\nrclk=0\n",
+		    (unsigned)speed);
+	warnx("%s: cannot set %u bit/s: dev.uart.%d.rclk is 0, the UART has "
+	    "no baud clock (docs/uart-speed.md); use %u or give the UART a "
+	    "clock-frequency", tty, (unsigned)speed, btTtyUnit(tty),
+	    (unsigned)LINE_SPEED);
+	return (EX_CONFIG);
+}
+
+/* -c: only ask whether the line can run at the speed; nothing is sent. */
+static int
+checkLine(const char *tty, uint32_t speed, int quiet)
+{
+	unsigned long rclk;
+	int rc;
+
+	if (tty == NULL || speed == 0)
+		usage();
+	rc = checkSpeed(tty, speed, quiet, &rclk);
+	if (rc != EX_OK)
+		return (rc);
+	if (quiet)
+		printf("result=ok\nspeed=%u\n", (unsigned)speed);
+	else
+		printf("%s: %u bit/s possible\n", tty, (unsigned)speed);
+	return (EX_OK);
+}
+
 /* -n: read and validate the file, print its record count and size. */
 static int
-checkOnly(const char *path)
+checkOnly(const char *path, int quiet)
 {
 	struct hcdInfo info;
 	uint8_t *data;
@@ -91,18 +138,32 @@ checkOnly(const char *path)
 	free(data);
 	if (rc != HCD_OK)
 		errx(EX_DATAERR, "%s: %s", path, hcdReasonText(rc));
-	printf("%s: %zu records, %zu bytes, valid\n", path, info.records,
-	    info.bytes);
+	if (quiet)
+		printf("result=ok\nfile=%s\nrecords=%zu\nbytes=%zu\n", path,
+		    info.records, info.bytes);
+	else
+		printf("%s: %zu records, %zu bytes, valid\n", path,
+		    info.records, info.bytes);
 	return (EX_OK);
 }
 
-/* Print what the bring-up found and did. */
+/* Print what the bring-up found and did; -q: one key=value per line. */
 static void
-report(const struct btBringupResult *r, long ms)
+report(const struct btBringupResult *r, long ms, int quiet)
 {
 	char text[18];
 
 	btAddrFormat(&r->addr, text);
+	if (quiet) {
+		printf("result=ok\n");
+		printf("lmpSubversionBefore=0x%04x\n", r->before.lmpSubversion);
+		printf("hciRevisionBefore=0x%04x\n", r->before.hciRevision);
+		printf("lmpSubversionAfter=0x%04x\n", r->after.lmpSubversion);
+		printf("hciRevisionAfter=0x%04x\n", r->after.hciRevision);
+		printf("recordsSent=%zu\naddress=%s\ntimeMs=%ld\n",
+		    r->recordsSent, text, ms);
+		return;
+	}
 	printf("version before: lmp subversion 0x%04x, hci revision 0x%04x\n",
 	    r->before.lmpSubversion, r->before.hciRevision);
 	printf("version after:  lmp subversion 0x%04x, hci revision 0x%04x\n",
@@ -114,8 +175,12 @@ report(const struct btBringupResult *r, long ms)
 
 /* Name the failed stage (and record) on stderr, exit code from the error. */
 static int
-failure(const struct btUart *u, const struct btBringupResult *r, int rc)
+failure(const struct btUart *u, const struct btBringupResult *r, int rc,
+    int quiet)
 {
+	if (quiet)
+		printf("result=failed\nstage=%s\nrecord=%zu\nerror=%s\n",
+		    r->stage, r->failedRecord, btErrText(rc));
 	if (r->failedRecord != 0)
 		warnx("stage %s failed at record %zu: %s", r->stage,
 		    r->failedRecord, btErrText(rc));
@@ -137,15 +202,20 @@ main(int argc, char *argv[])
 	struct btAddr addr;
 	struct timespec t0, t1;
 	const char *tty = NULL, *file = NULL, *dir = DEFAULT_DIR;
-	int ch, rc, noSend = 0;
+	char serial[BT_SERIAL_MAX];
+	unsigned long rclk;
+	int ch, rc, noSend = 0, lineOnly = 0, quiet = 0;
 
 	memset(&opts, 0, sizeof(opts));
-	while ((ch = getopt(argc, argv, "a:d:D:f:nS:s:vz")) != -1) {
+	while ((ch = getopt(argc, argv, "a:cd:D:f:nqS:s:vz")) != -1) {
 		switch (ch) {
 		case 'a':
 			if (btAddrParse(optarg, &addr) != 0)
 				errx(EX_USAGE, "bad address '%s'", optarg);
 			opts.addr = &addr;
+			break;
+		case 'c':
+			lineOnly = 1;
 			break;
 		case 'd':
 			tty = optarg;
@@ -158,6 +228,9 @@ main(int argc, char *argv[])
 			break;
 		case 'n':
 			noSend = 1;
+			break;
+		case 'q':
+			quiet = 1;
 			break;
 		case 'S':
 			opts.serial = optarg;
@@ -178,9 +251,18 @@ main(int argc, char *argv[])
 	if (argc != optind)
 		usage();
 	if (noSend)
-		return (checkOnly(file));
+		return (checkOnly(file, quiet));
+	if (lineOnly)
+		return (checkLine(tty, opts.speed, quiet));
 	if (tty == NULL)
 		usage();
+	rc = checkSpeed(tty, opts.speed, quiet, &rclk);
+	if (rc != EX_OK)
+		return (rc);
+	/* -S auto: the board serial from the node tree, if it has one. */
+	if (opts.serial != NULL && strcmp(opts.serial, "auto") == 0)
+		opts.serial = btOfwSerial(serial, sizeof(serial)) == 0 ?
+		    serial : NULL;
 	opts.patchPath = file;
 	opts.patchDir = dir;
 
@@ -191,11 +273,11 @@ main(int argc, char *argv[])
 	rc = btBringup(&uart, &opts, &res);
 	(void)clock_gettime(CLOCK_MONOTONIC, &t1);
 	if (rc != BT_OK) {
-		rc = failure(&uart, &res, rc);
+		rc = failure(&uart, &res, rc, quiet);
 		btUartClose(&uart);
 		return (rc);
 	}
-	report(&res, elapsedMs(&t0, &t1));
+	report(&res, elapsedMs(&t0, &t1), quiet);
 	btUartClose(&uart);
 	return (EX_OK);
 }
