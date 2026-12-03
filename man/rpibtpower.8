@@ -34,12 +34,24 @@ Hold the RTS pin low if
 is given, drive the power line high, then wait 150 ms.
 .It Cm off
 Drive the power line low, then release the RTS pin (make it an input).
+The power line is left an output driven low: that is the only state
+.Nm
+treats as off.
+No command makes the power line an input.
 .It Cm cycle
 Drive the line low, wait 100 ms, then do what
 .Cm on
 does.
 .It Cm status
 Print the level of the power line, 0 or 1.
+If the pin is not configured as an output,
+.Nm
+also prints a warning on standard error and exits 1: the radio's state is
+then undefined, and
+.Cm off
+makes it defined again.
+.Cm status
+drives nothing.
 .El
 .Pp
 The options are:
@@ -71,14 +83,17 @@ Without this option no RTS pin is touched.
 .El
 .Sh EXIT STATUS
 .Ex -std
-The codes are those of
+.Cm status
+exits 1 when the power line is not an output.
+The error codes are those of
 .Xr sysexits 3 :
 .Dv EX_USAGE
 for a bad option or pin number,
 .Dv EX_OSERR
 when a controller cannot be opened,
 .Dv EX_IOERR
-when a pin cannot be configured, driven or read.
+when a pin cannot be configured, driven or read, or its configuration
+cannot be read.
 A failure names its stage on standard error.
 .Sh EXAMPLES
 Pi Zero 2 W, power line on SoC pin 42:
@@ -97,7 +112,12 @@ as
 leaves it.
 Turning the pin into an input with
 .Xr gpioctl 8
-lets the radio power up.
+lets the radio power up;
+.Cm status
+then warns.
+The pin is an input after boot, and the radio is in reset then; why the
+radio powers up when the pin returns to input after being driven is not
+known.
 .Sh SEE ALSO
 .Xr gpioctl 8 ,
 .Xr rpibt 8 ,
@@ -108,3 +128,6 @@ the program cannot reach it.
 The pin numbers above are read from the device trees; the Pi Zero 2 W's
 line was read (it reads 0, radio in reset) and not yet driven against the
 real radio.
+The direction check of
+.Cm status
+is built and tested on the host only; it has not run on a board.

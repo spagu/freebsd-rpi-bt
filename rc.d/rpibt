@@ -64,8 +64,10 @@ pidfile="/var/run/rpibt.pid"
 # A service jail makes no sense for GPIO, tty and netgraph work.
 rpibt_svcj="NO"
 
-# Which stages have run, so that a failure undoes exactly those.
-didPower=0
+# Which stages have run, so that a failure undoes exactly those.  The
+# power line is driven off after every failure, whether or not the power
+# stage ran: off is an output driven low, and a line left as found may be
+# an input, which on the Pi 4 lets the radio power up (docs/hardware.md).
 didAttach=0
 didStack=0
 
@@ -89,7 +91,6 @@ rpibt_power()
 # rpibt_stage_power: power cycle the radio.
 rpibt_stage_power()
 {
-	didPower=1
 	rpibt_power cycle
 }
 
@@ -151,14 +152,15 @@ rpibt_attach_stop()
 	wait_for_pids "${pid}"
 }
 
-# rpibt_unwind: undo the stages that ran, last first, ending powered off.
+# rpibt_unwind: undo the stages that ran, last first, then drive the power
+# line off (an output, low) in every case.
 rpibt_unwind()
 {
 	[ "${didStack}" -eq 0 ] || service bluetooth onestop "${rpibt_node}" \
 	    >/dev/null 2>&1
 	[ "${didAttach}" -eq 0 ] || rpibt_attach_stop
-	[ "${didPower}" -eq 0 ] || rpibt_power off
-	didStack=0 didAttach=0 didPower=0
+	rpibt_power off
+	didStack=0 didAttach=0
 }
 
 # rpibt_start: run the stages in order; the first failure names itself,
@@ -184,7 +186,8 @@ rpibt_start()
 	info "rpibt: ${rpibt_node} is up"
 }
 
-# rpibt_stop: reverse of start, safe to run when nothing is up.
+# rpibt_stop: reverse of start, safe to run when nothing is up; ends with
+# the power line an output driven low.
 rpibt_stop()
 {
 	service bluetooth onestop "${rpibt_node}" >/dev/null 2>&1

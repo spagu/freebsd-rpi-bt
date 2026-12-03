@@ -130,8 +130,14 @@ reset; conf rpibt_speed=921600
 : > "$WORK/fail.rpibtfw.-c"
 runRc start
 expectStatus "speed refused" 1 "$rc"
-expectEq "speed refused: nothing powered, nothing to undo" "$(lines \
-    "rpibtfw -c -d /dev/cuau0 -s 921600" "warn: rpibt: stage speed failed")" "$(cat "$LOG")"
+expectEq "speed refused: nothing powered, the line driven off" "$(lines \
+    "rpibtfw -c -d /dev/cuau0 -s 921600" "warn: rpibt: stage speed failed" \
+    "$POWER off")" "$(cat "$LOG")"
+reset; conf rpibt_speed=921600 rpibt_power_pin=
+: > "$WORK/fail.rpibtfw.-c"
+runRc start
+expectStatus "speed refused, no power pin" 1 "$rc"
+expectNotIn "speed refused, no power pin: no rpibtpower" "$LOG" rpibtpower
 reset; conf rpibt_speed=115200
 runRc start
 expectNotIn "default speed: no check" "$LOG" "rpibtfw -c"
