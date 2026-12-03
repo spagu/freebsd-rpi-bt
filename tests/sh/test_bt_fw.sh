@@ -53,6 +53,16 @@ expectEq "options reach the programs" "$(lines "sysctl -n kern.console" \
     "rpibtfw -q -d /dev/cuau1 -s 921600 -S auto -f /x/BCM.hcd -a 11:22:33:44:55:66" "$P off" "$P off")" "$(calls)"
 
 reset
+run fw-test.sh -d /dev/cuau1 -r 31
+expectEq "-r: the RTS pin goes to every power call" "$(lines "sysctl -n kern.console" \
+    "service rpibt onestatus" "$P -R /dev/gpioc0 -r 31 cycle" "rpibtprobe -q -d /dev/cuau1 -s 115200" \
+    "rpibtfw -q -d /dev/cuau1 -s 115200 -S auto -D $FWD" "$P -R /dev/gpioc0 -r 31 off" \
+    "$P -R /dev/gpioc0 -r 31 off")" "$(calls)"
+reset
+export RPIBT_RTS_PIN=31 RPIBT_RTS_GPIO_DEVICE=/dev/gpioc1 RPIBT_POWER_FLAGS=-H; run fw-test.sh; unset RPIBT_RTS_PIN RPIBT_RTS_GPIO_DEVICE RPIBT_POWER_FLAGS
+expectIn "RTS variables, after the power flags" "$L" "$P -H -R /dev/gpioc1 -r 31 cycle"
+
+reset
 run fw-test.sh -D /d
 expectIn "-D names the directory" "$L" "-S auto -D /d"
 
@@ -134,7 +144,7 @@ reset
 run fw-test.sh -x
 expectStatus "bad option" 2 "$rc"
 expectIn "usage text" "$OUT" "usage: fw-test.sh"
-for bad in "-n 0" "-n x" "-s 0" "extra"; do
+for bad in "-n 0" "-n x" "-s 0" "-r x" "extra"; do
 	reset
 	run fw-test.sh $bad
 	expectStatus "bad argument: $bad" 2 "$rc"

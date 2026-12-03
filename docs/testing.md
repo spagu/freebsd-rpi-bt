@@ -185,13 +185,39 @@ Opening `/dev/cuau1` turns the receiver on (`uart_mu_param`, `uart_dev_mu.c:201`
 
 **Pi 4 and Pi 5.** Everything installed with `make install` (the Pi 5 also `make install-pi5`); `kldload` and `kldunload` of `ng_h4` 10 of 10 on each of the three boards. Not run against the radio on either.
 
+## 2f. Board run: ten patch loads with fw-test.sh on the Zero 2 W
+
+Same board and route as 2e (FreeBSD 15.1-RELEASE-p7 GENERIC, radio on the mini UART, `/dev/cuau1`, 115200 bit/s), the installed programs, `service rpibt` stopped for the run and started again after it. Measured **[R]**.
+
+`sh fw-test.sh -n 10 -d /dev/cuau1 -r 31`: each cycle powers the radio with pin 31 low, runs `rpibtprobe -q` and `rpibtfw -q -S auto`, and powers it off.
+
+| Check | Result |
+| --- | --- |
+| `probe` | 10 of 10 `reset=ok` |
+| `patch` | 10 of 10 `result=ok`, 121 records each, file `BCM43430A1.hcd` |
+| `consistent` | 10 of 10: LMP subversion 0x2209 before and after, the same file, record count and address in every cycle |
+| time | 3272 ms minimum, 3273 ms maximum |
+| address | under the prefix d8:3a:dd, the same in every cycle |
+
+Three more loads by hand, outside the count: one with `rpibtfw -v` (3547 ms with the trace printed), one with `rpibtfw -q` (3284 ms), and the start of `service rpibt` afterwards (3272 ms). All `result=ok`.
+
+What the trace and the probes around it add ([chip.md](chip.md) section 10 has the bytes):
+
+- `rpibtprobe` before the patch: HCI revision 0x0000, name `BCM43430A1`, address aa:aa:aa:aa:aa:aa, reported as a default. After the patch: HCI revision 0x01fc, name `BCM43438A1 37.4MHz Raspberry Pi 3-0141`, `addressDefault=0`.
+- `rpibtfw` sent no Write_BD_ADDR: the address after the patch is the radio's own. `-S auto` looked up the serial and had nothing to do with it. "Address set" in the B9 text of 2e reads the same line of `rpibtfw`, so it was this address then too.
+- After 10 s with nothing sent, pin 31 still low, the radio answered `rpibtprobe`, 1 of 1.
+- The `-q` keys the scripts read are the ones the programs print against the real radio. `rpibtprobe -q`: `reset`, `hciVersion`, `hciRevision`, `lmpVersion`, `lmpSubversion`, `company`, `patch`, `address`, `addressDefault`, `name`. `rpibtfw -q`: `result`, `lmpSubversionBefore`, `hciRevisionBefore`, `lmpSubversionAfter`, `hciRevisionAfter`, `recordsSent`, `address`, `timeMs`.
+- The `uart1` interrupt count rose by 4134647 over the ten cycles, about 413 thousand a cycle, and by 0 in 10 s once the stack ran again. Not looked into.
+
+After the run: `rpibt is running (node ubt8)`, `hccontrol -n ubt8hci read_bd_addr` answers, HCI revision 0x1fc, Wi-Fi associated.
+
 ## 3. Not run yet
 
-Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt`, `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six start and stop cycles, and six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`. Each row below is one board session still needed.
+Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six start and stop cycles, and six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`. Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
-| The scripts of this section's kind on the real radio: `tools/fw-test.sh` (patch load, 10 cycles, same version, file and address each time), `tools/stack-test.sh`, `tools/radio-test.sh` stages beyond `power` | the board on the mini UART route. `tools/fw-test.sh` has no RTS pin setting (no `rts` in the script, read in source), so on this route its `rpibtpower cycle` does not drive pin 31, and without it the radio did not answer (B5); `tools/stack-test.sh` goes through `service rpibt`, which takes `rpibt_rts_pin` |
+| The scripts of this section's kind on the real radio: `tools/stack-test.sh`, `tools/radio-test.sh` stages beyond `power` | the board on the mini UART route; `tools/stack-test.sh` goes through `service rpibt`, which takes `rpibt_rts_pin`; `tools/radio-test.sh` needs `RPIBT_RTS_PIN=31` |
 | Error counters of the `ng_h4` node under real traffic | as above; script `tools/link-test.sh` |
 | PL011 transmit under route B: register snapshot and firmware power state (section 2d) | the owner at the board; consent to change `config.txt` and to load `rpibtuart` |
 | Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set; on the mini UART route `rpibtfw` refuses a speed whose divisor misses by more than 2% |
@@ -249,7 +275,7 @@ The first passing cycle is the reference: a later passing cycle with another ver
 
 Safety: exit 2 before anything is touched if `RPIBT_TTY` is the system console (`kern.console` names `ttyu0` for `/dev/cuau0`; HCI bytes would mix with kernel messages) unless `RPIBT_ALLOW_CONSOLE=1`, or if `rpibt` is running from `rc.d` (live pid in the pid file). INT, TERM and HUP undo the current cycle and power the radio off. The script never edits `config.txt` or any boot file.
 
-Output it parses, to check on the board: `rpibtprobe -q` and `rpibtfw -q` (the script passes `-q`) print one `key=value` line per fact, and the script reads only those: `lmpSubversion` and `address` from `rpibtprobe`; `lmpSubversionBefore`, `lmpSubversionAfter`, `address` and `timeMs` from `rpibtfw`. The prose output of the two tools is not read. `ngctl msg <node>: get_stat` fields `name=number` separated by blanks (`bytesRecv=97 pcktsRecv=10 ...`), any layout around them is ignored; `hccontrol read_bd_addr` the last `xx:xx:xx:xx:xx:xx` on any line. A get_stat reply without the eleven names fails the cycle as `counters-parse`. The key names are read in `tools/rpibtprobe.c` and `tools/rpibtfw.c` and checked against stand-in tools in the host tests; not yet compared with a real radio run.
+Output it parses, to check on the board: `rpibtprobe -q` and `rpibtfw -q` (the script passes `-q`) print one `key=value` line per fact, and the script reads only those: `lmpSubversion` and `address` from `rpibtprobe`; `lmpSubversionBefore`, `lmpSubversionAfter`, `address` and `timeMs` from `rpibtfw`. The prose output of the two tools is not read. `ngctl msg <node>: get_stat` fields `name=number` separated by blanks (`bytesRecv=97 pcktsRecv=10 ...`), any layout around them is ignored; `hccontrol read_bd_addr` the last `xx:xx:xx:xx:xx:xx` on any line. A get_stat reply without the eleven names fails the cycle as `counters-parse`. The key names are read in `tools/rpibtprobe.c` and `tools/rpibtfw.c` and checked against stand-in tools in the host tests; the two programs print these keys against the real radio (section 2f). `get_stat` and `hccontrol` output have not been through this script on a board.
 
 ## 4a. Scripts for the remaining sessions
 
@@ -264,7 +290,7 @@ What they have in common:
 
 ### fw-test.sh: patch load on the real radio
 
-`fw-test.sh [-n cycles] [-d tty] [-s speed] [-f file | -D dir] [-a addr] [-A]`. Defaults and power-line variables as `radio-test.sh` (`RPIBT_TTY`, `RPIBT_SPEED`, `RPIBT_GPIO_DEVICE`, `RPIBT_POWER_PIN`, `RPIBT_POWER_FLAGS`, `RPIBT_BINDIR`, `RPIBT_FIRMWARE_DIR`, `RPIBT_FIRMWARE_FILE`, `RPIBT_BDADDR`). Each cycle: `rpibtpower cycle`, `rpibtprobe -q`, `rpibtfw -q -S auto`, `rpibtpower off`. Refuses (exit 2) when the tty is the system console (unless `RPIBT_ALLOW_CONSOLE=1`) or `rpibt` is running. Changes: the power line; powered off at exit.
+`fw-test.sh [-n cycles] [-d tty] [-s speed] [-r rtsPin] [-f file | -D dir] [-a addr] [-A]`. Run on the Zero 2 W, section 2f. `-r` (or `RPIBT_RTS_PIN`, controller `RPIBT_RTS_GPIO_DEVICE`, default `/dev/gpioc0`) names a pin `rpibtpower` holds low while the radio is powered; the mini UART route needs `-r 31`. Defaults and power-line variables as `radio-test.sh` (`RPIBT_TTY`, `RPIBT_SPEED`, `RPIBT_GPIO_DEVICE`, `RPIBT_POWER_PIN`, `RPIBT_POWER_FLAGS`, `RPIBT_BINDIR`, `RPIBT_FIRMWARE_DIR`, `RPIBT_FIRMWARE_FILE`, `RPIBT_BDADDR`). Each cycle: `rpibtpower cycle`, `rpibtprobe -q`, `rpibtfw -q -S auto`, `rpibtpower off`. Refuses (exit 2) when the tty is the system console (unless `RPIBT_ALLOW_CONSOLE=1`) or `rpibt` is running. Changes: the power line; powered off at exit.
 
 Checks: `probe` (`reset=ok`, cycles of N), `patch` (`result=ok`), `consistent` (before and after subversion, patch file, address and record count equal in every cycle; the time is not compared). Per cycle: `cycle n: result=ok before=0x.... after=0x.... patch=<file> addr=... records=N timeMs=N`. Keys: `lmpSubversionBefore`, `lmpSubversionAfter`, `patch` (the file `rpibtprobe` names for the subversion read before the load), `address`, `timeMsMin`, `timeMsMax`, `timeMsAvg`.
 

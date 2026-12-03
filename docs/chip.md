@@ -1,6 +1,6 @@
 # The radio: framing, commands, patch, speeds, address
 
-What the Bluetooth radio of the Pi Zero 2 W (Wi-Fi chip 43430/43436 family, patch name family BCM43430A1/BCM43430B0), the Pi 4 Model B and the Pi 5 Model B (CYW43455, patch name BCM4345C0) expects on its UART, in the order a program sends it. Collected for the loader and the H4 framer ([plan.md](plan.md)). Read on 2026-12-03; nothing here ran against a radio.
+What the Bluetooth radio of the Pi Zero 2 W (Wi-Fi chip 43430/43436 family, patch name family BCM43430A1/BCM43430B0), the Pi 4 Model B and the Pi 5 Model B (CYW43455, patch name BCM4345C0) expects on its UART, in the order a program sends it. Collected for the loader and the H4 framer ([plan.md](plan.md)). Read from the sources below; what a run on the Zero 2 W measured since is marked **[R]** and collected in section 10.
 
 ## Sources and marks
 
@@ -10,6 +10,7 @@ What the Bluetooth radio of the Pi Zero 2 W (Wi-Fi chip 43430/43436 family, patc
 | **[Z]** | BlueZ `master`, `tools/hciattach_bcm43xx.c` (last commit ae29fcb) and the table row `bcm43xx` in `tools/hciattach.c` |
 | **[P]** | Raspberry Pi: `RPi-Distro/pi-bluetooth` `usr/bin/btuart`, `usr/bin/bthelper` (6d8eeb2); `RPi-Distro/bluez-firmware` branch `pios/trixie` (924fde7), the four patch files, parsed by this project (hex dump). Device tree facts of the boards are in [hardware.md](hardware.md) |
 | **[F]** | FreeBSD `bb03631` (15.1 branch checkout used by the project): `share/man/man9/firmware.9` |
+| **[R]** | measured on the Zero 2 W: radio on the mini UART at 115200 bit/s, pin 31 (RTS) held low, the byte trace of `rpibtfw -v` and ten cycles of `tools/fw-test.sh` ([testing.md](testing.md) section 2f). Says nothing about the Pi 4 and Pi 5 radio |
 | **[U]** | unverified: to be checked on the chip, with the probe given |
 
 Other BSDs: NetBSD `sys/dev/bluetooth` holds `btuart.c` (H4 over a tty) and no vendor commands for this family; OpenBSD has no Bluetooth stack. No BSD driver for this radio was found; the search was by directory listing and a grep of `btuart.c`, not exhaustive **[U]** (probe: grep the full NetBSD and OpenBSD trees for `0xfc18` / `bcm43`).
@@ -63,13 +64,13 @@ Reply sizes: version 9 bytes, name 249 bytes (status plus 248), address 7 bytes 
 
 ## 3. Bring-up order
 
-Speeds: the radio starts at 115200 bit/s (`bcm43xx` row of `hciattach`) **[Z]**. Line settings 8 data bits, no parity, 1 stop bit are the spec's RS232 table; those lines were not in the fetched text **[U]** (probe: a captured Reset exchange at 115200 8N1).
+Speeds: the radio starts at 115200 bit/s (`bcm43xx` row of `hciattach`) **[Z]**. Line settings 8 data bits, no parity, 1 stop bit are the spec's RS232 table; those lines were not in the fetched text; the Zero 2 W radio answers every command at 115200 8N1 **[R]**.
 
 1. **Power low, then high.** Drive the power line (`shutdown-gpios`, active high: high = radio on) low, then high ([hardware.md](hardware.md) section 3). The minimum low time and the wait after high before the first command are not stated in any source read **[U]** (probe: shorten the low time and the wait until the Reset exchange fails). This project's choice, not a hardware requirement: at least 100 ms low, at least 120 ms after high.
-2. **Host UART at 115200, flow control on.** The radio's UART has CTS/RTS wired on all three boards ([hardware.md](hardware.md) section 3). Whether the radio needs RTS asserted around the power-up, and at which level, is not stated in any source read **[U]** (probe: a scope on RTS during power-up).
+2. **Host UART at 115200, flow control on.** The radio's UART has CTS/RTS wired on all three boards ([hardware.md](hardware.md) section 3). On the Zero 2 W the radio answers only while the host's RTS line (pin 31, the radio's CTS) is low: with the pin left alone it answered 0 of 4 commands, with the pin driven low across the power cycle every one **[R]**. Whether the level matters at the moment of power-up or only while bytes flow was not separated **[U]** (probe: a scope on RTS during power-up).
 3. **HCI_Reset** `01 03 0C 00`, expect `04 0E 04 01 03 0C 00`. This project waits 100 ms before the next command; the minimum is not stated in any source read **[U]** (probe: send Read_Local_Version right after the reply).
-4. **Read_Local_Version** `01 01 10 00`. The LMP subversion tells the chip revision; which value belongs to which patch file (§8) is **[U]**. BlueZ reads the local name instead (step 5) **[Z]**.
-5. **Read_Local_Name** `01 14 0C 00` (BlueZ: the name's first bytes are matched as a prefix of the patch file name) **[Z]**. The name before the patch **[U]** (probe: this command on each chip).
+4. **Read_Local_Version** `01 01 10 00`. The LMP subversion tells the chip revision; which value belongs to which patch file (§8) is **[U]** except for the Zero 2 W: its radio reports HCI version 7, revision 0x0000, LMP version 7, manufacturer 0x000F, subversion 0x2209, and takes `BCM43430A1.hcd` **[R]**. BlueZ reads the local name instead (step 5) **[Z]**.
+5. **Read_Local_Name** `01 14 0C 00` (BlueZ: the name's first bytes are matched as a prefix of the patch file name) **[Z]**. The name before the patch on the Zero 2 W is `BCM43430A1` **[R]**; on the CYW43455 boards **[U]** (probe: this command on each chip).
 6. **Vendor reads, for information** are not used: the vendor read commands that report the chip id, build and feature bits are not described in any source this project may use **[U]** (probe: the vendor's HCI command reference, or a captured Pi OS exchange). Nothing in this order depends on them.
 7. **Optional early speed change** (BlueZ does it before the patch **[Z]** `bcm43xx_init`): see 11 and 12; at this point the radio runs the ROM code. A loader may skip it and download at 115200; the speed gain is for the 30 to 64 kB file only.
 8. **Download Minidriver** `01 2E FC 00`, expect `04 0E 04 01 2E FC 00`. Wait **50 ms** (BlueZ **[Z]** `bcm43xx_load_firmware`; this project's choice too, the minimum is **[U]**).
@@ -101,7 +102,7 @@ Parsed from `BCM43430A1.hcd`, `BCM43430B0.hcd`, `BCM4345C0.hcd`, `BCM4345C5.hcd`
 
 `firmware/` and `tools/firmware.list` carry the first three files (the rows with a known board) and their SHA-256; BCM4345C5 was parsed from the same source but is not shipped.
 
-Waits: 50 ms after Download Minidriver, 250 ms after Launch RAM (BlueZ: 200 ms **[Z]**), 100 ms after each HCI_Reset; the last two are this project's choices, the minimums are **[U]**. Baud after the launch: 115200 (step 10). Version and name after the patch: the build number is expected to change from the ROM value to the patch's **[U]**, and the name strings found in the files are `BCM43430B0 37.4MHz wlbga_iLNA_iTR [Baseline: 0092]` and `BCM43455 37.4MHz Raspberry Pi 3+-0190` **[P]**. Whether Read_Local_Name returns those strings after the launch **[U]** (probe: Read_Local_Name and Read_Local_Version before and after the launch).
+Waits: 50 ms after Download Minidriver, 250 ms after Launch RAM (BlueZ: 200 ms **[Z]**), 100 ms after each HCI_Reset; the last two are this project's choices, the minimums are **[U]**. Baud after the launch: 115200 (step 10). Name strings found in the files: `BCM43438A1 37.4MHz Raspberry Pi 3-0141` (`BCM43430A1.hcd`), `BCM43430B0 37.4MHz wlbga_iLNA_iTR [Baseline: 0092]` and `BCM43455 37.4MHz Raspberry Pi 3+-0190` **[P]**. Version and name after the patch on the Zero 2 W: the HCI revision goes from 0x0000 to 0x01FC, the LMP subversion stays 0x2209, and Read_Local_Name returns the file's string instead of `BCM43430A1` **[R]**. The other two files **[U]** (probe: Read_Local_Name and Read_Local_Version before and after the launch).
 
 ## 5. Speed and flow control
 
@@ -118,7 +119,7 @@ The FreeBSD copy of the mainline tree gives the PL011 the pin groups 30, 31 and 
 
 ## 6. The radio's address
 
-- The patch holds a default: in the `BRCMcfgS` block of record 1, the tag 0x06, length 6, then the address in least-significant-byte-first order **[P]**:
+- The patch holds a default: in the `BRCMcfgS` block of record 1, the bytes `03 06` (file offset 0x1F in all three shipped files; 06 is the length), then the address in least-significant-byte-first order **[P]**:
 
 | File | Bytes in the file | Address as printed |
 | --- | --- | --- |
@@ -127,27 +128,28 @@ The FreeBSD copy of the mainline tree gives the PL011 the pin groups 30, 31 and 
 | BCM4345C0 | `AC 1F 00 C0 45 43` | 43:45:C0:00:1F:AC |
 | BCM4345C5 | `AC 1F 00 C5 45 43` | 43:45:C5:00:1F:AC |
 
-- A radio showing one of these has no address of its own. The Pi 5 board's device tree carries a 6-byte `local-bd-address` in the `bluetooth` node (all zero as dumped, [hardware.md](hardware.md) section 3.3); for the Zero 2 W and Pi 4 and for who fills it **[U]** (probe: `ofwdump` of the node on a running board; the Zero 2 W was read with the radio off).
+- Before the patch the Zero 2 W radio reports AA:AA:AA:AA:AA:AA, not the default of its file. After the patch it reports an address under the prefix d8:3a:dd, the same in ten power cycles, although no Write_BD_ADDR was sent and the file's default is 43:43:A1:12:1F:AC **[R]**. This radio has an address of its own, readable only once the patch runs; where it is stored **[U]**. The serial rule below was therefore not exercised on this board.
+- A radio showing one of the file defaults after the patch has no address of its own. The Pi 5 board's device tree carries a 6-byte `local-bd-address` in the `bluetooth` node (all zero as dumped, [hardware.md](hardware.md) section 3.3); for the Zero 2 W and Pi 4 and for who fills it **[U]** (probe: `ofwdump` of the node on a running board; the Zero 2 W was read with the radio off).
 - The Pi helper treats any address starting `43:43:` or `43:45:`, or equal to AA:AA:AA:AA:AA:AA, as unset **[P]** `bthelper`. Rule from the board serial: take the 16 hex digits of `serial-number`, drop the first 8, keep the last three bytes (digits 3 to 8 of those 8), XOR each with 0xAA, and prefix `b8:27:eb`: printed `b8:27:eb:(s1^aa):(s2^aa):(s3^aa)` **[P]** `btuart`, `bthelper`. Example, tail bytes 12 34 56: `b8:27:eb:b8:9e:fc`. On FreeBSD the serial is read with `ofwdump -P serial-number /`, which prints the node, the property name, a hex dump and the value as a quoted string; `rc.d/rpibt` takes the quoted string (read on the Zero 2 W, 2026-12-03). `btuart` gives no address on a Pi 4 but `bthelper` computes the same rule for every board.
 - **Write_BD_ADDR parameter byte order: least significant byte first**, the reverse of the printed form. The Pi helper sends `(s3^aa) (s2^aa) (s1^aa) EB 27 B8` **[P]**; BlueZ stores its address type the same way **[Z]**. For `b8:27:eb:12:34:56` the command is `01 01 FC 06 56 34 12 EB 27 B8`.
 
 ## 7. Sleep modes
 
-Set Sleep Mode is vendor command `0xFC27`; its parameter layout is not described in any source this project may use **[U]** (probe: the vendor's HCI command reference, or a captured Pi OS exchange). The Pi 5 board's `bluetooth` node has only `shutdown-gpios` and no host-wake or device-wakeup line ([hardware.md](hardware.md) section 3.3); the other two boards' firmware trees **[U]** (hardware.md U15). The Pi helper scripts do not send the command **[P]**, nor does BlueZ **[Z]**, so on those paths the radio runs on its power-up default. What that default is, and whether the radio stops listening on its UART when idle without BT_WAKE, **[U]** (probe: after the patch, leave the link idle 10 s, send Read_Local_Version, see whether it answers; repeat with RTS/CTS traces). If the idle probe shows sleeping, a way to turn sleep off has to be found first (the layout above is **[U]**).
+Set Sleep Mode is vendor command `0xFC27`; its parameter layout is not described in any source this project may use **[U]** (probe: the vendor's HCI command reference, or a captured Pi OS exchange). The Pi 5 board's `bluetooth` node has only `shutdown-gpios` and no host-wake or device-wakeup line ([hardware.md](hardware.md) section 3.3); the other two boards' firmware trees **[U]** (hardware.md U15). The Pi helper scripts do not send the command **[P]**, nor does BlueZ **[Z]**, so on those paths the radio runs on its power-up default. What that default is, and whether the radio stops listening on its UART when idle without BT_WAKE, **[U]** (probe: after the patch, leave the link idle 10 s, send Read_Local_Version, see whether it answers; repeat with RTS/CTS traces). One run of that probe on the Zero 2 W: after 10 s with nothing sent and pin 31 still low, HCI_Reset and the reads that follow it were answered, 1 of 1 **[R]**. That shows no sleep with the radio's CTS asserted; with RTS released it was not tried. If the idle probe shows sleeping, a way to turn sleep off has to be found first (the layout above is **[U]**).
 
 ## 8. What differs between the families
 
 | | Zero 2 W (43430/43436 family) | Pi 4 B, Pi 5 B (CYW43455) |
 | --- | --- | --- |
-| Patch file | `BCM43430B0.hcd` expected; `BCM43430A1.hcd` for the older A1 silicon **[U]** (probe: LMP subversion from Read_Local_Version on the board; the value for each file is not known) | `BCM4345C0.hcd` **[U]** (same probe) |
+| Patch file | `BCM43430A1.hcd` on the board measured (subversion 0x2209, name `BCM43430A1`) **[R]**; `BCM43430B0.hcd` for B0 silicon, whose subversion is not known **[U]** | `BCM4345C0.hcd` **[U]** (same probe) |
 | Name string in the patch | `BCM43430B0 37.4MHz wlbga_iLNA_iTR [Baseline: 0092]` | `BCM43455 37.4MHz Raspberry Pi 3+-0190` |
 | Default address in the patch | 43:43:B0:37:1F:AC (A1: 43:43:A1:12:1F:AC) | 43:45:C0:00:1F:AC |
 | `max-speed` in the device tree | 3000000 on PL011, 460800 on mini UART | 3000000 on PL011; Pi 5 uses an SoC UART (`uarta`, `brcm,bcm7271-uart`, 3000000), not RP1 |
 | Power line | SoC GPIO 42 | Pi 4: GPIO expander line 0 (not a SoC pin); Pi 5: GPIO 29 of the `gio` bank ([hardware.md](hardware.md) section 3) |
 | UART clock command above 3 Mbit/s | 43430A0/A1 above 2000000 **[U]** (step 13) | none known to be needed; the nodes stay at 3000000 |
-| Radio's reported chip name before the patch | **[U]** | **[U]** (probe: Read_Local_Name on each board) |
+| Radio's reported chip name before the patch | `BCM43430A1` **[R]** | **[U]** (probe: Read_Local_Name on each board) |
 
-Which of the two Zero 2 W files its radio needs, and that no board-specific variant exists, is the first thing the first run on a board settles **[U]**.
+The Zero 2 W measured takes `BCM43430A1.hcd` **[R]**. Whether other Zero 2 W boards carry B0 silicon **[U]**.
 
 ## 9. Test vectors (hex)
 
@@ -156,13 +158,16 @@ Which of the two Zero 2 W files its radio needs, and that no board-specific vari
 | host to radio | `01 03 0C 00` | HCI_Reset |
 | radio to host | `04 0E 04 01 03 0C 00` | Reset complete |
 | host to radio | `01 01 10 00` | Read_Local_Version |
-| radio to host | `04 0E 0C 01 01 10 00 06 00 00 06 0F 00 19 61` | example reply only: HCI 6, rev 0, LMP 6, manufacturer 0x000F, subversion 0x6119 (a value chosen for the example); the other fields are made up **[U]** |
+| radio to host | `04 0E 0C 01 01 10 00 07 00 00 07 0F 00 09 22` | Zero 2 W before the patch: HCI 7, revision 0x0000, LMP 7, manufacturer 0x000F, subversion 0x2209 **[R]** |
+| radio to host | `04 0E 0C 01 01 10 00 07 FC 01 07 0F 00 09 22` | the same radio after `BCM43430A1.hcd`: revision 0x01FC **[R]** |
 | host to radio | `01 09 10 00` | Read_BD_ADDR |
-| radio to host | `04 0E 0A 01 09 10 00 AC 1F 00 C0 45 43` | unset address 43:45:C0:00:1F:AC |
+| radio to host | `04 0E 0A 01 09 10 00 AC 1F 00 C0 45 43` | unset address 43:45:C0:00:1F:AC (built from the file; not seen on a radio) |
+| radio to host | `04 0E 0A 01 09 10 00 AA AA AA AA AA AA` | Zero 2 W before the patch **[R]** |
 | host to radio | `01 14 0C 00` | Read_Local_Name |
 | host to radio | `01 2E FC 00` | Download Minidriver |
 | radio to host | `04 0E 04 01 2E FC 00` | complete |
 | host to radio | `01 4C FC 46 00 9C 21 00 42 52 43 4D 63 66 67 53 ...` | first record of `BCM4345C0.hcd` (indicator added, 70-byte payload, address 0x00219C00) **[P]** |
+| host to radio | `01 4C FC 46 10 18 21 00 42 52 43 4D 63 66 67 53 ...` | first record of `BCM43430A1.hcd` as sent to the Zero 2 W (70-byte payload, address 0x00211810); answer `04 0E 04 01 4C FC 00` **[R]** |
 | host to radio | `01 4E FC 04 FF FF FF FF` | Launch RAM, end of every file |
 | radio to host | `04 0E 04 01 4E FC 00` | complete |
 | host to radio | `01 18 FC 06 00 00 C0 C6 2D 00` | Update UART Baud Rate, 3000000 |
@@ -175,3 +180,22 @@ Which of the two Zero 2 W files its radio needs, and that no board-specific vari
 | host to radio | `01 79 FC 00` | Read Verbose Config; reply `04 0E 0A 01 79 FC 00` + 7 bytes |
 | radio to host | `04 0F 04 00 01 01 FC` | Command Status layout example (status 0, 1 command slot, opcode 0xFC01) |
 | framing | indicators 01 02 03 04 05; a stream starting `07` is a framing error | for the framer's test |
+
+## 10. What the Zero 2 W run measured
+
+One board, radio on the mini UART at 115200 bit/s, pin 31 low while powered; the run is in [testing.md](testing.md) section 2f. The trace of one bring-up holds 128 commands and 128 Command Complete events: Reset, Read_Local_Version, Read_BD_ADDR, Download Minidriver, the 121 records of `BCM43430A1.hcd`, then Reset, Read_Local_Version and Read_BD_ADDR again.
+
+| Claim above | Measured |
+| --- | --- |
+| Reply layouts of Reset, Read_Local_Version, Read_BD_ADDR, Download Minidriver, Write RAM and Launch RAM (§2, §4, §9) | as written, byte for byte; every status 0 |
+| Record count of `BCM43430A1.hcd` (§4) | 121 sent, 121 answered |
+| Waits of 50 ms, 250 ms and 100 ms (§3, §4) | enough in 11 of 11 loads; shorter waits were not tried, the minimums stay **[U]** |
+| Radio back at 115200 after the launch (§3 step 10) | the Reset after the launch is answered at 115200 |
+| Patch time | 3272 or 3273 ms in ten cycles at 115200 |
+| Version after the patch (§4) | HCI revision 0x0000 to 0x01FC; LMP subversion 0x2209 unchanged |
+| Name (§3 step 5, §4) | `BCM43430A1` before, `BCM43438A1 37.4MHz Raspberry Pi 3-0141` after |
+| Address (§6) | AA:AA:AA:AA:AA:AA before the patch; the radio's own address after it, no Write_BD_ADDR sent |
+| RTS (§3 step 2) | the radio answers only with pin 31 low |
+| Idle 10 s after the patch (§7) | still answers, with pin 31 low |
+
+Where the bytes differed from the text: the version reply of §9 was an invented example (HCI 6, subversion 0x6119) and now shows the measured one; the address before the patch is AA:AA:AA:AA:AA:AA and not the file default; the default address in the file follows the bytes `03 06`, not a tag 0x06 and a length; the expected patch file was B0 and the radio takes A1. Not exercised: Write_BD_ADDR, the speed change, Read_Local_Name through `rpibtfw` (only `rpibtprobe` sends it).
