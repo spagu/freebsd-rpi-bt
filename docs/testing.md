@@ -7,14 +7,16 @@ Three kinds of evidence exist: host tests (any POSIX host with a C compiler), a 
 ```sh
 make test       # build and run everything below
 make coverage   # the same, plus per-file line coverage of the host-built files
-sh tests/run-stub-tests.sh coverage   # per-file line coverage of the FreeBSD-only files
+sh tests/run-stub-tests.sh coverage   # (Linux) per-file line coverage of the FreeBSD-only files
 ```
 
-From the repository root `make test` and `make coverage` run from GNU make (Linux) and are delegated to `tests/` by BSD make (FreeBSD) too, where the C tests do not link (below). GNU make reads the root `GNUmakefile`, which runs `make -C tests` and refuses the other targets (module, tools, install, load) with a message; BSD make ignores it and reads `Makefile`, so FreeBSD behaviour is unchanged. `sh tests/sh/test_make.sh` checks both files: the GNU part runs when `gmake` or GNU `make` is found (or `GMAKE=path`), the BSD part when `bmake` is found (or `BMAKE=path`), and each is skipped with a message otherwise.
+From the repository root, `make test` works on both hosts. On Linux GNU make reads the root `GNUmakefile`, which runs `make -C tests`; the tests are built with GCC, `--coverage` and `-lgcov`, and `make coverage` checks line coverage per file. On FreeBSD 15.1 BSD make reads `Makefile`, which runs `make -C tests COVFLAGS= COVLIB= test`: base clang and lld build and link the same tests (`-Wl,--wrap` is accepted by lld) without instrumentation, because the base system has no `-lgcov` and a second coverage toolchain would add nothing the Linux run does not already check. `make coverage` needs GCC and gcov. After switching between the two (`COVFLAGS`, `COVLIB`) run `make clean` first. `sh tests/sh/test_make.sh` checks both makefiles: the GNU part runs when `gmake` or GNU `make` is found (or `GMAKE=path`), the BSD part when `bmake` is found (or `BMAKE=path`), and each is skipped with a message otherwise.
 
-On FreeBSD, the BSD part of `sh tests/sh/test_make.sh` and `make -C tools` (which builds `btboard.c` into `rpibtfw`) were measured; the C host tests of `tests/Makefile` were not: they link `-lgcov` and use `-Wl,--wrap`, which FreeBSD's `cc` (clang 19.1.7, measured: `unable to find library -lgcov`) does not provide, so `make test` there stops at the first link.
+FreeBSD differences, each read or measured on a Zero 2 W (FreeBSD 15.1, clang 19, build and test only, nothing loaded): a pty keeps 115200 whatever speed is set, so the tests read the speed back from the pty only on Linux (the call itself is checked on both); `btSleepMs` sleeps to an absolute deadline, because restarting `nanosleep` with the remaining time came back about 7 ms short of 150 ms under a 20 ms timer; the child reaper of the stub runner is `procctl(PROC_REAP_ACQUIRE)` there. `tests/run-stub-tests.sh` (stand-ins for libgpio, libnetgraph and the kernel) is a Linux host aid and is skipped on FreeBSD, where `make tools` builds that code against the real libraries. Run on that board: `make test` 18 of 18 C test programs and all shell tests, exit status 0; the shell tests print `Killed` for the stub board that stops mid-run, which is expected.
 
-`make test` builds with `-Wall -Wextra -Werror` and gcov instrumentation, needs `gcc`, `gcov` and `sh`; the Makefile dry-run test also needs BSD make (`bmake`) and is skipped with a message when there is none. Everything runs unprivileged and touches no device, board or network.
+A new C unit follows the pattern in the header of `tests/Makefile`: one rule for the object (built with `$(LIBCFLAGS)`), one rule for the test program (linked with `$(WRAP) $(LDLIBS)`), the program in `ALL`, the object in the `coverage` line, and no GCC-only flag outside `COVFLAGS` and `COVLIB`.
+
+`make test` builds with `-Wall -Wextra -Werror`; the Makefile dry-run test also needs BSD make (`bmake`) and is skipped with a message when there is none. Everything runs unprivileged and touches no device, board or network.
 
 | Group | Files | Result on the last run | What it covers |
 | --- | --- | --- | --- |
