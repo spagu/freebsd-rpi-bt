@@ -4,8 +4,8 @@
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
 # tools/le-test.sh with stub commands (bt-stubs.sh): the steps of the Low
-# Energy plan, the optional connection, expected texts, failures, cleanup,
-# usage.
+# Energy plan, the optional connection, the optional ATT step (rpibtatt),
+# expected texts, failures, cleanup, usage.
 #   sh tests/sh/test_bt_le.sh
 
 NAME=le-test
@@ -47,6 +47,38 @@ expectIn "disconnect" "$L" "$H disconnect 42 0x13"
 expectEq "disconnected once only" 1 "$(grep -c ' disconnect ' "$L")"
 expectIn "closing line" "$OUT" "le-test: 18 of 18 checks ok"
 expectNotIn "no skip key" "$OUT" "skipped="
+
+# rpibtatt on PATH: the ATT step after the connection steps, with -a only.
+mkStub rpibtatt << 'BODY'
+printf 'connect=ok\nmtu=ok\nclientMtu=23\nserverMtu=247\nattMtu=23\n'
+printf 'name=ok\nnameHandle=0x0003\ndeviceName=peer\notherPdus=0\n'
+BODY
+
+reset
+run le-test.sh -a $PEER -t random
+expectStatus "ATT step" 0 "$rc"
+expectEq "ATT step last, after the disconnect" "rpibtatt -q -n -a $PEER -t random" \
+    "$(grep -v '^service \|le_set_advertising_enable disable' "$L" | tail -n 1)"
+expectIn "ATT check" "$OUT" "check attExchange: 1 of 1 ok"
+expectIn "MTU key" "$OUT" "attMtu=23"
+expectIn "name key" "$OUT" "attName=ok"
+expectNotIn "no device name in the summary" "$OUT" "peer"
+expectIn "closing line" "$OUT" "le-test: 19 of 19 checks ok"
+
+reset
+printf 'connect=failed\nrpibtatt: connect: Operation timed out\n' > "$W/out.rpibtatt"
+echo 69 > "$W/rc.rpibtatt.-q"
+run le-test.sh -a $PEER
+expectStatus "ATT step fails" 1 "$rc"
+expectIn "ATT check fails" "$OUT" "check attExchange: 0 of 1 FAILED"
+expectIn "ATT detail" "$OUT" "detail: rpibtatt exit 69: rpibtatt: connect: Operation timed out"
+expectIn "empty MTU key" "$OUT" "attMtu= "
+
+reset
+run le-test.sh
+expectNotIn "no ATT step without -a" "$L" "rpibtatt"
+expectIn "closing line without -a" "$OUT" "le-test: 15 of 15 checks ok"
+rm -f "$BIN/rpibtatt"
 
 reset
 run le-test.sh -N ubt5

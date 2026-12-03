@@ -105,6 +105,21 @@ buildUart() {
 buildUart
 runTest uart
 
+# --- rpibtatt: socket calls replaced by a scripted peer -------------------
+buildAtt() {
+	d=att
+	compile $d "$root/tools/rpibtatt.c" -I"$stub/inc" -I"$root/lib" \
+	    -Dmain=rpibtattMain
+	compile $d "$root/lib/btatt.c" -I"$root/lib"
+	compile $d "$root/lib/btaddr.c" -I"$root/lib"
+	compile $d "$stub/att_test.c" -I"$stub"
+	compile $d "$stub/stubrun.c"
+	$CC $CFLAGS -o "$build/$d/test" "$build/$d"/*.o || exit 1
+}
+
+buildAtt
+runTest att
+
 # --- coverage -------------------------------------------------------------
 # covLine DIR SRC: print "<file> <pct>%" and fail under the threshold.
 covLine() {
@@ -128,5 +143,6 @@ if [ "$mode" = coverage ]; then
 		covLine node "$root/driver/$f.c"
 	done
 	covLine uart "$root/driver/rpibtuart.c"
+	covLine att "$root/tools/rpibtatt.c"
 fi
 exit $status

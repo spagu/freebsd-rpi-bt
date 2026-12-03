@@ -19,11 +19,12 @@ opt_*.h
 # The kernel shim of the rpibtuart host test has a machine/ header of its own
 !/tests/stub/uartkern/machine/
 
-# The four programs built in tools/
+# The five programs built in tools/
 /tools/rpibtprobe
 /tools/rpibtfw
 /tools/rpibtpower
 /tools/rpibtattach
+/tools/rpibtatt
 tools/*.o
 
 # Host test output

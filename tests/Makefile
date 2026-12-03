@@ -18,6 +18,7 @@
 #   test_btboard         lib/btboard.c (serial text, tty unit, baud clock)
 #   test_tools           tools/rpibtfw.c, tools/rpibtprobe.c (-q, -S auto, speed refusal)
 #   test_pl011regs       driver/pl011regs.c (PL011 register snapshot decoder)
+#   test_btatt           lib/btatt.c (ATT PDUs of rpibtatt)
 #   sh/test_bt_*.sh      the on-board test scripts tools/*-test.sh on stub commands;
 #                        make coverage adds their line coverage (shcover.sh, needs bash)
 #
@@ -59,7 +60,8 @@ ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
 		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
 		$(B)/test_btbringup_real $(B)/test_btpatchfile \
-		$(B)/test_btboard $(B)/test_tools $(B)/test_pl011regs
+		$(B)/test_btboard $(B)/test_tools $(B)/test_pl011regs \
+		$(B)/test_btatt
 
 HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
 
@@ -78,7 +80,8 @@ test: $(ALL)
 	@if [ -f run-stub-tests.sh ]; then sh run-stub-tests.sh || exit 1; fi
 
 coverage: test
-	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan pl011regs
+	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan pl011regs \
+	    btatt
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
 	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
 	@sh shcover.sh $(B)/shcover 98 $(BTTESTS) -- $(BTSCRIPTS)
@@ -96,6 +99,9 @@ $(B)/pl011regs.o: $(DRIVER)/pl011regs.c $(DRIVER)/pl011regs.h
 $(B)/bthci.o: $(LIB)/bthci.c $(LIB)/bthci.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/bthci.o $(LIB)/bthci.c
+$(B)/btatt.o: $(LIB)/btatt.c $(LIB)/btatt.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btatt.o $(LIB)/btatt.c
 $(B)/btaddr.o: $(LIB)/btaddr.c $(LIB)/btaddr.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btaddr.o $(LIB)/btaddr.c
@@ -159,6 +165,9 @@ $(B)/test_pl011regs: test_pl011regs.c testlib.h $(PL011)
 $(B)/test_bthci: test_bthci.c testlib.h $(B)/bthci.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_bthci test_bthci.c $(B)/bthci.o $(LDLIBS)
+$(B)/test_btatt: test_btatt.c testlib.h $(B)/btatt.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btatt test_btatt.c $(B)/btatt.o $(LDLIBS)
 $(B)/test_btaddr: test_btaddr.c testlib.h $(B)/btaddr.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_btaddr test_btaddr.c $(B)/btaddr.o $(LDLIBS)

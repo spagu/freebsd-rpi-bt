@@ -16,11 +16,12 @@ FWDIR=		${DESTDIR}${PREFIX}/share/rpibt/firmware
 TESTDIR=	${DESTDIR}${PREFIX}/share/rpibt
 TESTTOOLS=	radio-test.sh radio-test-lib.sh
 MAN4=		ng_h4.4
-MAN8=		rpibt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
+MAN8=		rpibt.8 rpibtatt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 
 help:
 	@echo "make module     build driver/ng_h4.ko (FreeBSD, kernel sources in /usr/src/sys)"
-	@echo "make tools      build rpibtprobe, rpibtfw, rpibtpower, rpibtattach (FreeBSD)"
+	@echo "make tools      build rpibtprobe, rpibtfw, rpibtpower, rpibtattach,"
+	@echo "                rpibtatt (FreeBSD)"
 	@echo "make firmware   fetch and verify the patch files into firmware/"
 	@echo "make install    module to MODDIR, programs to PREFIX/sbin, rc.d/rpibt to"
 	@echo "                PREFIX/etc/rc.d, firmware to PREFIX/share/rpibt/firmware,"
@@ -64,7 +65,7 @@ uninstall: uninstall-man
 	rm -f ${DESTDIR}${MODDIR}/ng_h4.ko
 	@if [ -z "${DESTDIR}" ]; then kldxref ${MODDIR}; fi
 	rm -f ${DESTDIR}${PREFIX}/etc/rc.d/rpibt
-	cd ${DESTDIR}${PREFIX}/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach
+	cd ${DESTDIR}${PREFIX}/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach rpibtatt
 .for t in ${TESTTOOLS}
 	rm -f ${TESTDIR}/${t}
 .endfor

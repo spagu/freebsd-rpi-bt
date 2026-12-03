@@ -78,8 +78,8 @@ expectLines() {
 	done
 }
 
-SBIN="rpibtprobe rpibtfw rpibtpower rpibtattach"
-MAN8="rpibt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8"
+SBIN="rpibtprobe rpibtfw rpibtpower rpibtattach rpibtatt"
+MAN8="rpibt.8 rpibtatt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8"
 
 dry tools install DESTDIR=/stage
 expectStatus "tools install" 0 "$rc"
@@ -143,7 +143,7 @@ expectStatus "top uninstall" 0 "$rc"
 expectLines "top uninstall" \
     "rm -f /stage/boot/modules/ng_h4.ko" \
     "rm -f /stage/usr/local/etc/rc.d/rpibt" \
-    "cd /stage/usr/local/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach" \
+    "cd /stage/usr/local/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach rpibtatt" \
     "rm -f /stage/usr/local/share/rpibt/radio-test.sh" \
     "rm -f /stage/usr/local/share/rpibt/radio-test-lib.sh" \
     "echo \"firmware left in /stage/usr/local/share/rpibt/firmware\""
