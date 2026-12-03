@@ -18,6 +18,7 @@ opt_*.h
 /driver/rpibtuart/x86
 # The kernel shim of the rpibtuart host test has a machine/ header of its own
 !/tests/stub/uartkern/machine/
+!/tests/stub/auxk/machine/
 /driver/rpi5bt/@
 /driver/rpi5bt/arm
 /driver/rpi5bt/arm64
