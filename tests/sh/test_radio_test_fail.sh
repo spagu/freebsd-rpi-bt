@@ -111,10 +111,13 @@ for h in rpibtpower.cycle rpibtprobe rpibtfw rpibtattach service.onestart hccont
 	expectNotIn "hang in $h: no result line for it" "$RLOG" "result $(sed -n 's/.* step \([0-9]*\) .*/\1/p' "$RLOG" | tail -n 1) "
 done
 
-# The log is flushed (sync) before each step's command runs.
+# The log is flushed (sync) before each step's command runs.  The daemon stub
+# writes "rpibtattach: SIGTERM" to the same log from its own process, at a
+# moment the script does not control (it can land between a sync and the next
+# call); lines of that form are not calls and do not count as the line before.
 reset
 run
-unsynced=$(awk '$1 ~ /^(rpibtpower|rpibtprobe|rpibtfw|rpibtattach|service|hccontrol)$/ && prev != "sync" { n++ } { prev = $1 } END { print n + 0 }' "$LOG")
+unsynced=$(awk '$1 ~ /:$/ { next } $1 ~ /^(rpibtpower|rpibtprobe|rpibtfw|rpibtattach|service|hccontrol)$/ && prev != "sync" { n++ } { prev = $1 } END { print n + 0 }' "$LOG")
 expectEq "sync before every program call" 0 "$unsynced"
 expectEq "sync after every step too" yes "$([ "$(grep -c '^sync' "$LOG")" -ge 30 ] && echo yes)"
 finish

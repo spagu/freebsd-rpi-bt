@@ -1,7 +1,13 @@
 # Host tests of the kernel-independent code: driver/h4frame.c and lib/*.c.
-# Plain make syntax, parsed by GNU make and BSD make; the link flags (-lgcov,
-# -Wl,--wrap) need GCC and GNU ld, so the tests run on a Linux host (measured:
-# FreeBSD clang stops at -lgcov).
+# Plain make syntax, parsed by GNU make and BSD make.  Two toolchains:
+#   GCC + GNU make (Linux): tests built with --coverage and -lgcov, so that
+#       `make coverage` can check line coverage per file (the default here).
+#   FreeBSD base clang + lld + BSD make: lld accepts -Wl,--wrap, but clang
+#       has no -lgcov, and coverage there would need a second tool chain
+#       (llvm-cov) for no gain; the root Makefile therefore runs
+#       `make test COVFLAGS= COVLIB=`: same tests, no instrumentation.
+#       `make coverage` is a GCC job.  After changing COVFLAGS/COVLIB run
+#       `make clean` first (the objects are not rebuilt on a flag change).
 #
 #   test_h4frame, test_h4frame_rules   driver/h4frame.c
 #   test_bthci, test_btaddr, test_hcd, test_btplan   the pure lib files
@@ -21,6 +27,17 @@
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
 # inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).
 #
+# A new unit (lib/foo.c with tests/test_foo.c) follows the pattern of the
+# existing ones, so that merges stay one block per unit:
+#   1. the object of the code under test: one rule building $(B)/foo.o with
+#      $(LIBCFLAGS) (which carries $(COVFLAGS));
+#   2. the test program: one rule linking test_foo.c, the objects and
+#      $(WRAP) $(LDLIBS) (LDLIBS carries $(COVLIB)); no other link flags;
+#   3. the program appended to ALL, the object name to the covercheck line
+#      of `coverage`, a line in the list above;
+#   4. toolchain-neutral C: no -lgcov or other GCC-only flag outside
+#      COVFLAGS/COVLIB; Linux-only calls behind #ifdef __linux__.
+#
 #   make test       build and run everything
 #   make coverage   run, then check line coverage per file (covercheck.sh)
 #   make clean
@@ -33,12 +50,14 @@ B =		build
 
 STD =		-std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror
 INC =		-I$(DRIVER) -I$(LIB) -I.
-LIBCFLAGS =	$(STD) -O0 -g --coverage $(INC)
+COVFLAGS =	--coverage
+COVLIB =	-lgcov
+LIBCFLAGS =	$(STD) -O0 -g $(COVFLAGS) $(INC)
 TESTCFLAGS =	$(STD) -O0 -g -DREPO_ROOT='"$(ROOT)"' $(INC)
 WRAP =		-Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=poll \
 		-Wl,--wrap=tcsetattr -Wl,--wrap=tcflush -Wl,--wrap=cfsetspeed \
 		-Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=popen
-LDLIBS =		-lgcov -lpthread
+LDLIBS =		$(COVLIB) -lpthread
 
 # Objects of the code under test, built once with coverage.
 PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o

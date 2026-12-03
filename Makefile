@@ -34,8 +34,8 @@ help:
 	@echo "make load       load the built module (FreeBSD, root)"
 	@echo "make unload     unload ng_h4 (FreeBSD, root)"
 	@echo "make status     loaded modules and netgraph nodes (FreeBSD)"
-	@echo "make test       host tests of the kernel-independent code"
-	@echo "make coverage   host tests with per-file coverage"
+	@echo "make test       host tests of the kernel-independent code (no coverage)"
+	@echo "make coverage   host tests with per-file coverage (GCC and gcov)"
 	@echo "make clean      remove build output"
 
 module:
@@ -99,8 +99,10 @@ status:
 	-kldstat -v | grep -E 'ng_(h4|tty|hci)'
 	-ngctl list
 
+# No -lgcov in the FreeBSD base toolchain (clang, lld): run the tests
+# without coverage instrumentation; `coverage` needs GCC and gcov.
 test:
-	cd tests && ${MAKE} test
+	cd tests && ${MAKE} COVFLAGS= COVLIB= test
 
 coverage:
 	cd tests && ${MAKE} coverage

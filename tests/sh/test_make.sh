@@ -116,6 +116,14 @@ done
 expectIn "top install installs the programs through tools/" "$WORK/out" \
     "DESTDIR=/stage PREFIX=/usr/local install"
 
+# `test` runs without gcov (not in the FreeBSD base toolchain); `coverage` keeps it.
+dry . test
+expectStatus "top test" 0 "$rc"
+expectLines "top test without coverage flags" "cd tests && make COVFLAGS= COVLIB= test"
+dry . coverage
+expectStatus "top coverage" 0 "$rc"
+expectLines "top coverage keeps gcov" "cd tests && make coverage"
+
 dry . install-man DESTDIR=/s MANDIR=/m/man
 expectStatus "install-man" 0 "$rc"
 expectLines "install-man moved" \
