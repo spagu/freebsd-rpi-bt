@@ -23,6 +23,7 @@
 # RPIBT_PIDFILE /var/run/rpibt.pid, RPIBT_ALLOW_CONSOLE=1 to use the
 # console's UART.  Never edits config.txt or any boot file.
 # The serial number for the address rule is found by rpibtfw (-S auto).
+# rpibtprobe and rpibtfw run with -q; their key=value lines are read.
 # Parsed output formats: docs/testing.md, "On-board test script".
 
 set -u
@@ -95,10 +96,12 @@ fwArgs() {
 	else fwArgList="$fwArgList -D $fwDir"; fi
 	if [ -n "$bdaddr" ]; then
 		fwArgList="$fwArgList -a $bdaddr"
-		return
+	else
+		# The board serial number: rpibtfw looks it up itself.
+		fwArgList="$fwArgList -S auto"
 	fi
-	# The board serial number: rpibtfw looks it up itself.
-	fwArgList="$fwArgList -S auto"
+	# -q: key=value lines, read by pickKey.
+	fwArgList="$fwArgList -q"
 }
 
 stagePower() {
@@ -113,23 +116,23 @@ stagePower() {
 }
 
 stageProbe() {
-	step probe "$bindir/rpibtprobe" -d "$tty" -s "$speed" || return 1
-	v=$(pick 's/^lmp:.*subversion \(0x[0-9a-fA-F]*\).*/\1/p')
+	step probe "$bindir/rpibtprobe" -d "$tty" -s "$speed" -q || return 1
+	v=$(pickKey lmpSubversion)
 	[ -z "$v" ] || vBefore=$v
-	v=$(pick 's/^address:[[:space:]]*\([0-9a-fA-F:]\{17\}\).*/\1/p')
+	v=$(pickKey address)
 	[ -z "$v" ] || addr=$v
 }
 
 stagePatch() {
 	fwArgs
 	step patch "$bindir/rpibtfw" $fwArgList || return 1
-	v=$(pick 's/^version before:.*subversion \(0x[0-9a-fA-F]*\).*/\1/p')
+	v=$(pickKey lmpSubversionBefore)
 	[ -z "$v" ] || vBefore=$v
-	v=$(pick 's/^version after:.*subversion \(0x[0-9a-fA-F]*\).*/\1/p')
+	v=$(pickKey lmpSubversionAfter)
 	[ -z "$v" ] || vAfter=$v
-	v=$(pick 's/^address: \([0-9a-fA-F:]\{17\}\).*/\1/p')
+	v=$(pickKey address)
 	[ -z "$v" ] || addr=$v
-	v=$(pick 's/^time: \([0-9][0-9]*\) ms.*/\1/p')
+	v=$(pickKey timeMs)
 	[ -z "$v" ] || timeMs=$v
 }
 

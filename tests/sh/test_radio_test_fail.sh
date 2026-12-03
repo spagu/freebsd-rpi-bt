@@ -15,8 +15,8 @@ mktmp
 . "$(dirname "$0")/radio-stubs.sh"
 
 P="rpibtpower -f /dev/gpioc0 -p 42"
-PROBE="rpibtprobe -d /dev/cuau0 -s 115200"
-FW="rpibtfw -d /dev/cuau0 -s 115200 -D /usr/local/share/rpibt/firmware -S auto"
+PROBE="rpibtprobe -d /dev/cuau0 -s 115200 -q"
+FW="rpibtfw -d /dev/cuau0 -s 115200 -D /usr/local/share/rpibt/firmware -S auto -q"
 ATT="rpibtattach -d /dev/cuau0 -s 115200 -n ubt8 -p $PIDF"
 lines() { printf '%s\n' "$@"; }
 calls() { grep -v '^sync\|^sysctl' "$LOG"; }

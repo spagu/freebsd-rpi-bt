@@ -52,16 +52,34 @@ done
 case \$c in
 rpibtpower) [ "\${*##* }" != status ] || echo 1 ;;
 rpibtprobe)
-	echo 'reset:      ok'; echo 'hci:        version 6 revision 0x2209'
-	echo 'lmp:        version 6 subversion 0x2209'; echo 'company:    0x000f'
-	echo 'patch:      BCM43430B0.hcd'
-	echo 'address:    43:43:B0:12:34:56 (default, no address of its own)'
-	echo 'name:       BCM43430B0' ;;
+	case " \$* " in *" -q "*) quiet=1 ;; *) quiet=0 ;; esac
+	if [ \$quiet = 1 ]; then
+		echo 'reset=ok'; echo 'hciVersion=6'; echo 'hciRevision=0x2209'
+		echo 'lmpVersion=6'; echo 'lmpSubversion=0x2209'; echo 'company=0x000f'
+		echo 'patch=BCM43430B0.hcd'
+		echo 'address=43:43:B0:12:34:56'; echo 'addressDefault=1'
+		echo 'name=BCM43430B0'
+	else
+		echo 'reset:      ok'; echo 'hci:        version 6 revision 0x2209'
+		echo 'lmp:        version 6 subversion 0x2209'; echo 'company:    0x000f'
+		echo 'patch:      BCM43430B0.hcd'
+		echo 'address:    43:43:B0:12:34:56 (default, no address of its own)'
+		echo 'name:       BCM43430B0'
+	fi ;;
 rpibtfw)
-	echo 'version before: lmp subversion 0x2209, hci revision 0x2209'
-	echo 'version after:  lmp subversion 0x4106, hci revision 0x4106'
-	echo 'records sent: 174'; echo 'address: b8:27:eb:12:34:56'
-	echo 'time: 612 ms' ;;
+	case " \$* " in *" -q "*) quiet=1 ;; *) quiet=0 ;; esac
+	if [ \$quiet = 1 ]; then
+		echo 'result=ok'
+		echo 'lmpSubversionBefore=0x2209'; echo 'hciRevisionBefore=0x2209'
+		echo 'lmpSubversionAfter=0x4106'; echo 'hciRevisionAfter=0x4106'
+		echo 'recordsSent=174'; echo 'address=b8:27:eb:12:34:56'
+		echo 'timeMs=612'
+	else
+		echo 'version before: lmp subversion 0x2209, hci revision 0x2209'
+		echo 'version after:  lmp subversion 0x4106, hci revision 0x4106'
+		echo 'records sent: 174'; echo 'address: b8:27:eb:12:34:56'
+		echo 'time: 612 ms'
+	fi ;;
 rpibtattach)
 	for a in "\$@"; do [ "\$p" != -p ] || pf=\$a; p=\$a; done
 	rm -f "$WORK/ready" "$WORK/n.ngctl.msg"
