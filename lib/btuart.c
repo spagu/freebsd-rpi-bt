@@ -29,8 +29,8 @@
 /*
  * Thin tty I/O for HCI over UART: send one command, wait for its answer.
  * The line itself is set up in btuartline.c.  Decisions (packet layout,
- * framing) live in bthci.c and driver/h4frame.c.  Plain POSIX, builds on
- * FreeBSD and Linux.
+ * framing) live in bthci.c and driver/h4frame.c.  Plain POSIX, so it also
+ * builds on the host of the tests.
  *
  * The descriptor stays non-blocking: every wait is a poll(2) bounded by a
  * monotonic deadline, so no call can hang on a silent radio.

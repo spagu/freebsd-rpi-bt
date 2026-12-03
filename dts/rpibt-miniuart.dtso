@@ -4,9 +4,9 @@
 // (uart1, serial@7e215040, GPIO 32/33 alt5) and keep the PL011 (uart0) as
 // the console on GPIO 14/15. Route A of docs/hardware.md, section 5.
 //
-// The firmware's own miniuart-bt overlay does the same for Linux, but it is
-// not on every boot partition; this one is self-contained and differs in
-// two points:
+// The firmware's own miniuart-bt overlay does the same, but it is not on
+// every boot partition; this one is self-contained and differs in two
+// points:
 //   - pins 30/31 (CTS/RTS) are left alone: FreeBSD's uart_mu does no flow
 //     control, and rpibtpower -r 31 drives the radio's CTS input as a GPIO;
 //   - bt_pins (GPIO 43, the 32 kHz clock on the Zero 2 W) moves with the

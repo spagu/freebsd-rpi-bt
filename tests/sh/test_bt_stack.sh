@@ -140,6 +140,10 @@ expectEq "btNumber" "ok ok ok ok" "$n1 $n2 $n3 $n4"
 expectEq "btKv" "b" "$(btKv a 'x=1
 a=b
 a=c')"
+expectEq "btMedian odd, unsorted, as given" "2.0" "$(btMedian 3.0 1.0 2.0)"
+expectEq "btMedian ignores -" "5" "$(btMedian - 5 -)"
+expectEq "btMedian even" "2.5" "$(btMedian 4 1 2 3)"
+expectEq "btMedian none" "- -" "$(btMedian) $(btMedian - -)"
 unset TESTTMP
 btUnmask=0
 expectEq "btMask" "b8:27:eb:xx:xx:xx 1:2:3" "$(printf 'b8:27:eb:12:34:56 1:2:3\n' | btMask)"

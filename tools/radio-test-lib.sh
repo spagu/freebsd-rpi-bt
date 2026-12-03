@@ -2,7 +2,8 @@
 #
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
-# Helpers of radio-test.sh; sourced, never run.  Globals set by the script:
+# Helpers of radio-test.sh; sourced after bt-test-lib.sh (btKv reads the
+# key=value output, btOnConsole checks the console), never run.  Globals set by the script:
 # log, work, bindir, tty, speed, node, pidFile, powerArgs, keep, stageWant.
 # Argument strings (powerArgs) are split on blanks: values have none.
 
@@ -53,29 +54,12 @@ pick() {
 	printf '%s\n' "$stepOut" | sed -n "$1" | head -n 1
 }
 
-# pickKey key: the value of the first "key=value" line of the last step
-# output (the -q output of rpibtprobe and rpibtfw); empty if there is none.
-pickKey() {
-	printf '%s\n' "$stepOut" | sed -n "s/^$1=//p" | head -n 1
-}
-
 # stageNumber name: 1..5 for power probe patch attach stack, 0 otherwise.
 stageNumber() {
 	case $1 in
 	power) echo 1 ;; probe) echo 2 ;; patch) echo 3 ;;
 	attach) echo 4 ;; stack) echo 5 ;; *) echo 0 ;;
 	esac
-}
-
-# onConsole tty: 0 if tty (/dev/cuau0) is a console named by kern.console
-# (ttyu0,ttyv0); the part after "/" lists consoles not in use.
-onConsole() {
-	base=${1##*/}
-	case $base in cua?*) base=tty${base#cua} ;; esac
-	consoles=$(sysctl -n kern.console 2>/dev/null) || return 1
-	consoles=${consoles%%/*}
-	case ",$consoles," in *",$base,"*) return 0 ;; esac
-	return 1
 }
 
 # attachAlive: 0 if the pid file names a live process.

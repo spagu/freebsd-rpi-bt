@@ -27,10 +27,10 @@ setup() {
 setup
 run coex-test.sh -p $WIFI -b $BT
 expectStatus "read only, current mode" 0 "$rc"
-expectIn "wifi alone, ping" "$OUT" "check curAlonePing: 1 of 1 ok"
-expectIn "wifi alone, tcp" "$OUT" "check curAloneTcp: 1 of 1 ok"
-expectIn "with bt, ping" "$OUT" "check curBtPing: 1 of 1 ok"
-expectIn "with bt, tcp" "$OUT" "check curBtTcp: 1 of 1 ok"
+expectIn "wifi alone, ping" "$OUT" "check curAlonePing: 3 of 3 ok"
+expectIn "wifi alone, tcp" "$OUT" "check curAloneTcp: 3 of 3 ok"
+expectIn "with bt, ping" "$OUT" "check curBtPing: 3 of 3 ok"
+expectIn "with bt, tcp" "$OUT" "check curBtTcp: 3 of 3 ok"
 expectIn "bt link" "$OUT" "check curBtLink: 1 of 1 ok"
 expectIn "closing line" "$OUT" "coex-test: 5 of 5 checks ok"
 expectIn "parsed keys, alone" "$OUT" "curAloneRttAvgMs=2.5 curAloneLossPct=0.0"
@@ -39,7 +39,7 @@ expectIn "ratio" "$OUT" "curBtOverAlonePct=100"
 expectIn "mode read" "$OUT" "btcModeStart=1"
 expectNotIn "device masked" "$OUT" "aa:bb:cc"
 expectEq "nothing written" 0 "$(count '^sysctl .*=')"
-expectEq "one pass of each measurement per condition" "2 2 2" "$(count '^dd ') $(count '^nc ') $(count '^ping -c 20 -i 0.2')"
+expectEq "three runs of each measurement per condition" "6 6 6" "$(count '^dd ') $(count '^nc ') $(count '^ping -c 20 -i 0.2')"
 expectIn "tcp command" "$L" "nc -N $WIFI 5001"
 expectIn "dd command" "$L" "dd if=/dev/zero bs=1m count=100"
 expectIn "bt traffic" "$L" "l2ping -a $BT -c 100000"
@@ -47,12 +47,14 @@ expectEq "stack down for the alone part, stopped again at exit" "yes" "$([ ! -e 
 
 setup
 : > "$W/up"
-RPIBT_NC_FLAGS= RPIBT_BTC_SYSCTL=hw.cywfm.btc_mode RPIBT_L2PING_FLAGS=-f run coex-test.sh -p $WIFI -b $BT -i wlan1 -P 7000 -M 20 -c 5 -A
+RPIBT_NC_FLAGS= RPIBT_BTC_SYSCTL=hw.cywfm.btc_mode RPIBT_L2PING_FLAGS=-f run coex-test.sh -p $WIFI -b $BT -i wlan1 -P 7000 -M 20 -c 5 -r 1 -A
 expectStatus "options and variables" 0 "$rc"
 expectIn "interface" "$L" "ifconfig wlan1"
 expectIn "no nc flags" "$L" "nc $WIFI 7000"
 expectIn "megabytes" "$L" "dd if=/dev/zero bs=1m count=20"
 expectIn "pings" "$L" "ping -c 5 -i 0.2 $WIFI"
+expectEq "-r 1: one run per measurement" "2 2 2" "$(count '^dd ') $(count '^nc ') $(count '^ping -c 5 -i 0.2')"
+expectIn "-r 1: check counts" "$OUT" "check curAlonePing: 1 of 1 ok"
 expectIn "l2ping flags" "$L" "l2ping -a $BT -c 100000 -f"
 expectEq "stack running again (it was up)" yes "$([ -e "$W/up" ] && echo yes)"
 expectEq "stack was stopped for the alone part" 1 "$(count 'onestop')"
@@ -99,19 +101,51 @@ run coex-test.sh -p $WIFI -b $BT
 expectStatus "no -m: runs without a mode" 0 "$rc"
 expectIn "mode unknown" "$OUT" "btcModeStart=-"
 
+# The report is the median of the runs.
+setup
+echo 104857600 > "$W/rate.dd.1"
+echo 26214400 > "$W/rate.dd.2"
+echo 78643200 > "$W/rate.dd.3"
+for k in 2:3.0 3:1.0 4:2.0; do
+	printf -- '--- p ---\n20 packets transmitted, 20 packets received, 0.0%% packet loss\nround-trip min/avg/max/stddev = 1.0/%s/9.0/0.5 ms\n' "${k#*:}" > "$W/out.ping.-c.${k%%:*}"
+done
+run coex-test.sh -p $WIFI -b $BT
+expectStatus "three different runs" 0 "$rc"
+expectIn "median throughput" "$OUT" "curAloneMbit=629.1"
+expectIn "median round trip" "$OUT" "curAloneRttAvgMs=2.0"
+expectIn "ratio of the medians" "$OUT" "curBtOverAlonePct=67"
+
+setup
+echo 104857600 > "$W/rate.dd.1"
+echo 26214400 > "$W/rate.dd.2"
+for k in 2:3.0 3:1.0; do
+	printf -- '--- p ---\n20 packets transmitted, 20 packets received, 0.0%% packet loss\nround-trip min/avg/max/stddev = 1.0/%s/9.0/0.5 ms\n' "${k#*:}" > "$W/out.ping.-c.${k%%:*}"
+done
+run coex-test.sh -p $WIFI -b $BT -r 2
+expectStatus "two runs" 0 "$rc"
+expectIn "even count: mean of the middle two, throughput" "$OUT" "curAloneMbit=524.3"
+expectIn "even count: mean of the middle two, round trip" "$OUT" "curAloneRttAvgMs=2 "
+
 # Measurements that fail.
 setup
 printf 'ping: sendto: no route\n' > "$W/out.ping.-c.2"
 run coex-test.sh -p $WIFI -b $BT
-expectStatus "no ping reply" 1 "$rc"
-expectIn "ping check fails" "$OUT" "check curAlonePing: 0 of 1 FAILED"
+expectStatus "one run without ping reply" 1 "$rc"
+expectIn "ping check counts the runs" "$OUT" "check curAlonePing: 2 of 3 FAILED"
+expectIn "median of the two runs that answered" "$OUT" "curAloneRttAvgMs=2.5 curAloneLossPct=0 "
+
+setup
+for k in 2 3 4; do printf 'ping: sendto: no route\n' > "$W/out.ping.-c.$k"; done
+run coex-test.sh -p $WIFI -b $BT
+expectStatus "no ping reply at all" 1 "$rc"
+expectIn "ping check fails" "$OUT" "check curAlonePing: 0 of 3 FAILED"
 expectIn "keys show no value" "$OUT" "curAloneRttAvgMs=- curAloneLossPct=-"
 
 setup
 : > "$W/out.dd"
 run coex-test.sh -p $WIFI -b $BT
 expectStatus "dd reports no rate" 1 "$rc"
-expectIn "tcp check fails" "$OUT" "check curAloneTcp: 0 of 1 FAILED"
+expectIn "tcp check fails" "$OUT" "check curAloneTcp: 0 of 3 FAILED"
 expectIn "detail names the listener" "$OUT" "is nc -l 5001 running on the peer?"
 expectIn "no ratio" "$OUT" "curBtOverAlonePct=-"
 
@@ -137,7 +171,7 @@ setup
 run coex-test.sh -b $BT
 expectStatus "no wifi peer" 2 "$rc"
 expectIn "usage text" "$OUT" "usage: coex-test.sh -p wifiPeer -b btPeer"
-for bad in "-p $WIFI" "-p $WIFI -b $BT -P 0" "-p $WIFI -b $BT -M x" "-p $WIFI -b $BT -c 0" \
+for bad in "-p $WIFI" "-p $WIFI -b $BT -P 0" "-p $WIFI -b $BT -M x" "-p $WIFI -b $BT -c 0" "-p $WIFI -b $BT -r 0" \
     "-p $WIFI -b $BT -m x -W" "-p $WIFI -b $BT -m '' -W extra" "-x"; do
 	setup
 	eval "run coex-test.sh $bad"

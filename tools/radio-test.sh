@@ -24,15 +24,19 @@
 # console's UART.  Never edits config.txt or any boot file.
 # The serial number for the address rule is found by rpibtfw (-S auto).
 # rpibtprobe and rpibtfw run with -q; their key=value lines are read.
+# The helpers shared with fw-test.sh and the other on-board scripts are in
+# bt-test-lib.sh (install both libraries beside the script).
 # Parsed output formats: docs/testing.md, "On-board test script".
 
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-if [ ! -r "$here/radio-test-lib.sh" ]; then
-	echo "radio-test: radio-test-lib.sh not found next to the script" >&2
-	exit 2
-fi
-. "$here/radio-test-lib.sh"
+for lib in bt-test-lib.sh radio-test-lib.sh; do
+	if [ ! -r "$here/$lib" ]; then
+		echo "radio-test: $lib not found next to the script" >&2
+		exit 2
+	fi
+	. "$here/$lib"
+done
 
 tty=${RPIBT_TTY:-/dev/cuau0}
 speed=${RPIBT_SPEED:-115200}
@@ -72,7 +76,7 @@ stageWant=$(stageNumber "$stageName")
 [ "$stageWant" -ne 0 ] || usage
 
 # Refusals, before anything is touched.
-if onConsole "$tty" && [ "${RPIBT_ALLOW_CONSOLE:-0}" != 1 ]; then
+if btOnConsole "$tty" && [ "${RPIBT_ALLOW_CONSOLE:-0}" != 1 ]; then
 	echo "radio-test: $tty is the system console (kern.console); HCI bytes would mix with kernel messages. RPIBT_ALLOW_CONSOLE=1 overrides." >&2
 	exit 2
 fi
@@ -100,7 +104,7 @@ fwArgs() {
 		# The board serial number: rpibtfw looks it up itself.
 		fwArgList="$fwArgList -S auto"
 	fi
-	# -q: key=value lines, read by pickKey.
+	# -q: key=value lines, read by btKv.
 	fwArgList="$fwArgList -q"
 }
 
@@ -117,22 +121,22 @@ stagePower() {
 
 stageProbe() {
 	step probe "$bindir/rpibtprobe" -d "$tty" -s "$speed" -q || return 1
-	v=$(pickKey lmpSubversion)
+	v=$(btKv lmpSubversion "$stepOut")
 	[ -z "$v" ] || vBefore=$v
-	v=$(pickKey address)
+	v=$(btKv address "$stepOut")
 	[ -z "$v" ] || addr=$v
 }
 
 stagePatch() {
 	fwArgs
 	step patch "$bindir/rpibtfw" $fwArgList || return 1
-	v=$(pickKey lmpSubversionBefore)
+	v=$(btKv lmpSubversionBefore "$stepOut")
 	[ -z "$v" ] || vBefore=$v
-	v=$(pickKey lmpSubversionAfter)
+	v=$(btKv lmpSubversionAfter "$stepOut")
 	[ -z "$v" ] || vAfter=$v
-	v=$(pickKey address)
+	v=$(btKv address "$stepOut")
 	[ -z "$v" ] || addr=$v
-	v=$(pickKey timeMs)
+	v=$(btKv timeMs "$stepOut")
 	[ -z "$v" ] || timeMs=$v
 }
 

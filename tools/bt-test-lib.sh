@@ -2,9 +2,11 @@
 #
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
-# Helpers of the on-board test scripts fw-test.sh, stack-test.sh,
-# link-test.sh, le-test.sh and coex-test.sh; sourced, never run.  A script
-# sets btName, then calls btInit.  Result lines and the key=value summary
+# Helpers shared by every on-board test script: fw-test.sh, stack-test.sh,
+# link-test.sh, le-test.sh, coex-test.sh and radio-test.sh (which adds its
+# own cycle helpers in radio-test-lib.sh); sourced, never run.  The one
+# reader of the programs' `-q` key=value output is btKv, the one check of
+# the system console is btOnConsole.  A script sets btName, then calls btInit.  Result lines and the key=value summary
 # are produced here so that every script prints the same shapes; addresses
 # are masked unless the script was given -A (btUnmask=1).
 
@@ -110,6 +112,35 @@ btNumber() {
 # btKv name text: the value of the first name=value line of text.
 btKv() {
 	printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1
+}
+
+# btOnConsole tty: 0 if tty (/dev/cuau0) is a console in use named by
+# kern.console (ttyu0,ttyv0); the part after "/" lists consoles not in use.
+btOnConsole() {
+	btBase=${1##*/}
+	case $btBase in cua?*) btBase=tty${btBase#cua} ;; esac
+	btConsoles=$(sysctl -n kern.console 2> /dev/null) || return 1
+	btConsoles=${btConsoles%%/*}
+	case ",$btConsoles," in *",$btBase,"*) return 0 ;; esac
+	return 1
+}
+
+# btMedian value...: the median of the numeric values, "-" entries ignored;
+# "-" when none is numeric.  An odd count prints the middle value as given,
+# an even count the mean of the two middle ones.
+btMedian() {
+	printf '%s\n' "$@" | awk '
+	$1 ~ /^[0-9]+(\.[0-9]+)?$/ { v[n++] = $1 + 0; t[n - 1] = $1 }
+	END {
+		if (n == 0) { print "-"; exit }
+		for (i = 1; i < n; i++)
+			for (j = i; j > 0 && v[j - 1] > v[j]; j--) {
+				x = v[j]; v[j] = v[j - 1]; v[j - 1] = x
+				y = t[j]; t[j] = t[j - 1]; t[j - 1] = y
+			}
+		if (n % 2) print t[(n - 1) / 2]
+		else printf "%.4g\n", (v[n / 2 - 1] + v[n / 2]) / 2
+	}'
 }
 
 # btHci command...: hccontrol on the HCI node of btNode.

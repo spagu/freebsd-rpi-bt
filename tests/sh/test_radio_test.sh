@@ -132,6 +132,16 @@ setenv TTY /dev/ttyu0
 run -s power
 expectStatus "console named as ttyu0" 2 "$rc"
 
+# Both libraries must sit beside the script.
+for lib in bt-test-lib.sh radio-test-lib.sh; do
+	mkdir -p "$WORK/lone.$lib"
+	cp "$REPO/tools/radio-test.sh" "$REPO/tools/bt-test-lib.sh" "$REPO/tools/radio-test-lib.sh" "$WORK/lone.$lib/"
+	rm "$WORK/lone.$lib/$lib"
+	/bin/sh -c "PATH=$BIN; exec /bin/sh $WORK/lone.$lib/radio-test.sh" > "$WORK/out" 2>&1 < /dev/null
+	expectStatus "$lib missing" 2 "$?"
+	expectIn "$lib missing says so" "$WORK/out" "$lib not found"
+done
+
 reset
 sleep 30 & alive=$!
 echo "$alive" > "$PIDF"
