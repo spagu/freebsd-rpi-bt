@@ -35,7 +35,7 @@ Board: Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7, GENERIC, with the owner's consent. 
 
 | Check | Result |
 | --- | --- |
-| Build of `ng_h4.ko` and the four programs with `-Werror` | built on the Zero 2 W and on a Pi 5 (GENERIC); not built on a Pi 4 (board not reachable) |
+| Build of `ng_h4.ko` and the four programs with `-Werror` | built on the Zero 2 W and on a Pi 5 (GENERIC); on a Pi 4 in a later run (section 2c) |
 | `kldload` and `kldunload` of `ng_h4` | 10 of 10 |
 | `rpibtprobe`: reset, version, address, name decoded | 4 of 4 |
 | `rpibtfw` sends `BCM43430B0.hcd` | 174 of 174 records, address written, about 0.6 s on the pty |
@@ -93,6 +93,24 @@ The FreeBSD loader's prompt is on the PL011 (the stock boot prints `Booting [/bo
 
 Left on the board: `/boot/msdos/overlays/rpibt-miniuart.dtbo` (unused while no `dtoverlay=` line names it) and `/boot/msdos/config.txt.rpibt-mini` (the configuration above). `config.txt` is the stock file.
 
+## 2c. Board run on the Pi 4: build, power line, no radio UART yet
+
+Pi 4 Model B, FreeBSD 15.1-RELEASE-p7 GENERIC, `config.txt` unchanged (`dtoverlay=disable-bt`), with the owner's consent to load modules. The board's only network is Wi-Fi through the sibling project's driver `cywfm`, which stayed loaded and untouched throughout. Another project was building modules on the board at the time; nothing of it ran during the steps below.
+
+| Check | Result |
+| --- | --- |
+| Build of `ng_h4.ko` (`make SYSDIR=/root/src151/sys`) and the four programs with `-Werror` | built, no warning |
+| `kldload` and `kldunload` of `ng_h4` | 5 of 5 |
+| `rpibtpower -f /dev/gpioc1 -p 0 -H -I`: `on`, `status` 1, `off`, `status` 0 | 1 of 1 |
+| `rpibtpower ... cycle`, `status` 1, `off`, `status` 0 | 5 of 5 |
+| The same with `-R /dev/gpioc0 -r 31`: pin 30 (the radio's RTS) low while powered, high after `off` | 5 of 5 |
+| `radio-test.sh -s power -n 5` with `RPIBT_POWER_PIN=0 RPIBT_POWER_FLAGS="-H -I" RPIBT_GPIO_DEVICE=/dev/gpioc1 RPIBT_RTS_PIN=31` | 5 of 5 cycles ok (first board run of the script); without `RPIBT_ALLOW_CONSOLE=1` it refuses, exit 2, since `/dev/cuau0` is the console |
+| Wi-Fi before and after every block: `wlan0` associated, address kept, `hw.cywfm.restarts` 0, `recover` 0, `fault` none, ping to the gateway | unharmed, 5 of 5 blocks. Two ping sets of 5 lost 2 and 3 packets, one of them before the power line was touched; the link was at RSSI -66 to -69 on channel 11 |
+
+Two facts from the run are in [hardware.md](hardware.md) section 3.2: the off state of the power line is an output driven low, since an input lets the radio power up; and the UART, pin and `rclk` reads of section 8.
+
+Not run: `rpibtprobe`, `rpibtfw`, `rpibtattach`, `rc.d/rpibt`. With `disable-bt` the radio's PL011 is the console and pins 30 to 33 are inputs, so no byte can reach the radio. Freeing the UART needs a `config.txt` change and a reboot, and that is done on this board only while its serial console answers: the board has no other way in if Wi-Fi does not come back. The console adapter was not connected to the host during this run.
+
 ## 3. Not run yet
 
 Nothing has run against the real radio. Each row is one board session still needed.
@@ -111,12 +129,12 @@ Nothing has run against the real radio. Each row is one board session still need
 | Low Energy | as above and a second Bluetooth device with Low Energy |
 | Start at boot with `rpibt_enable="YES"` (only `onestart` has run) | the board, a reboot |
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3, no method is fixed yet |
-| Pi 4: build, `config.txt`, the power line on the firmware expander (`/dev/gpioc1` pin 0, `-H -I`), the UART name, the pins 30 and 31 mux | the owner at the board; the module and the four programs build there (`-Werror`, same `ng_h4.ko` as on the Zero 2 W); the radio's UART route is the open question of section 2b |
+| Pi 4: `config.txt` change that frees the PL011 (route B of [hardware.md](hardware.md) section 5), then probe, patch, attach, `rc.d/rpibt`, 5 stop and start cycles | the serial console attached and answering before the change; build, power line and UART name are done (section 2c); whether the PL011 transmits there when it is not the console is the open question of section 2a |
 | Pi 5 | nothing to run: FreeBSD 15.1 has no driver for the UART the radio sits on |
 
 ## 4. On-board test script
 
-`tools/radio-test.sh` (installed as `PREFIX/share/rpibt/radio-test.sh` with `radio-test-lib.sh` beside it) is what the sessions of section 3 run. Written and host-tested on stub commands (`tests/sh/test_radio_test.sh`, `test_radio_test_fail.sh`); **not run on a board**. As root, one person at the board:
+`tools/radio-test.sh` (installed as `PREFIX/share/rpibt/radio-test.sh` with `radio-test-lib.sh` beside it) is what the sessions of section 3 run. Written and host-tested on stub commands (`tests/sh/test_radio_test.sh`, `test_radio_test_fail.sh`); on a board only the `power` stage has run (Pi 4, section 2c). As root, one person at the board:
 
 ```sh
 sh tools/radio-test.sh -s power                 # power line only
