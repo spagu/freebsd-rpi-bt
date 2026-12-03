@@ -40,6 +40,7 @@ typedef enum {
 
 gpio_handle_t	gpio_open_device(const char *);
 void		gpio_close(gpio_handle_t);
+int		gpio_pin_config(gpio_handle_t, gpio_config_t *);
 int		gpio_pin_set_flags(gpio_handle_t, gpio_config_t *);
 gpio_value_t	gpio_pin_get(gpio_handle_t, gpio_pin_t);
 int		gpio_pin_set(gpio_handle_t, gpio_pin_t, gpio_value_t);

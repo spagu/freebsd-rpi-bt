@@ -5,7 +5,9 @@
  *
  * tools/rpibtpower.c (main renamed to rpibtpowerMain) in a child process
  * against the libgpio stub: sequences, waits, pin model of the Pi 4
- * expander, every error path.
+ * expander, the direction check of "status", every error path.  "Off" is
+ * checked on the pin model: an output driven low (docs/hardware.md 3.2: on
+ * the Pi 4 an input lets the radio power up).
  */
 
 #include <sysexits.h>
@@ -80,6 +82,22 @@ failsWith(int status, const char *text)
 		printf("  stderr: %s\n", r.err);
 }
 
+/* The pin must be an output driven low: the only state that is "off". */
+#define OFF(dev, pin)	isOff(dev, pin, __LINE__)
+
+static void
+isOff(const char *dev, int pin, int line)
+{
+	struct gpioPinModel *p = gpioStubPin(dev, pin);
+
+	testAsserts++;
+	if (p == NULL || !p->output || p->phys != 0) {
+		printf("FAIL line %d: %s pin %d is not an output driven low\n",
+		    line, dev, pin);
+		testFails++;
+	}
+}
+
 /* Zero 2 W: plain SoC pin. */
 static void
 testSoc(void)
@@ -97,8 +115,11 @@ testSoc(void)
 	LOG("open /dev/gpioc0", "flags /dev/gpioc0 42 0x2",
 	    "phys /dev/gpioc0 42 1", "set /dev/gpioc0 42 0",
 	    "phys /dev/gpioc0 42 0", "close /dev/gpioc0");
+	OFF("/dev/gpioc0", 42);
 	run("-f /dev/gpioc0 -p 42 status");
+	CHECK_EQ(r.status, 0);
 	CHECK_STR(r.out, "0\n");
+	CHECK_STR(r.err, "");
 	run("-f /dev/gpioc0 -p 42 -I status");
 	CHECK_STR(r.out, "1\n");
 	run("-f /dev/gpioc0 -p 42 cycle");
@@ -161,6 +182,7 @@ testRts(void)
 	    "set /dev/gpioc1 0 1", "phys /dev/gpioc1 0 1", "sleep 150000",
 	    "close /dev/gpioc1");
 	run("-f /dev/gpioc1 -p 0 -H -I -r 14 off");
+	OFF("/dev/gpioc1", 0);
 	LOG("open /dev/gpioc1", "flags /dev/gpioc1 0 0x402",
 	    "phys /dev/gpioc1 0 0", "set /dev/gpioc1 0 0",
 	    "phys /dev/gpioc1 0 0", "open /dev/gpioc0", "input /dev/gpioc0 14",
@@ -178,6 +200,46 @@ testRts(void)
 	/* status and an RTS pin: the RTS pin is not touched. */
 	run("-f /dev/gpioc0 -p 42 -r 7 status");
 	CHECK_EQ(stubLogCount("open"), 1);
+}
+
+/*
+ * Pi 4 after boot: pin 0 is an input.  status prints the level, warns
+ * that the radio's state is undefined and exits 1; off makes the pin an
+ * output driven low; a pin turned back into an input warns again.
+ */
+static void
+testDirection(void)
+{
+	struct gpioPinModel *p;
+
+	runFresh("-f /dev/gpioc1 -p 0 -I status");
+	CHECK_EQ(r.status, 1);
+	CHECK_STR(r.out, "0\n");
+	CHECK(strstr(r.err, "pin 0 on /dev/gpioc1 is not an output: radio "
+	    "state undefined") != NULL);
+	CHECK_EQ(stubLogCount("flags"), 0);	/* status drives nothing */
+	CHECK_EQ(stubLogCount("input"), 0);
+	CHECK(gpioStubPin("/dev/gpioc1", 0)->output == 0);
+	run("-f /dev/gpioc1 -p 0 -H -I off");
+	CHECK_EQ(r.status, 0);
+	OFF("/dev/gpioc1", 0);
+	run("-f /dev/gpioc1 -p 0 -H -I status");
+	CHECK_EQ(r.status, 0);
+	CHECK_STR(r.out, "0\n");
+	CHECK_STR(r.err, "");
+	/* gpioctl -c 0 IN by hand: the radio powers up, status says so. */
+	p = gpioStubPin("/dev/gpioc1", 0);
+	p->output = 0;
+	run("-f /dev/gpioc1 -p 0 -H -I status");
+	CHECK_EQ(r.status, 1);
+	CHECK(strstr(r.err, "not an output") != NULL);
+	/* No command of rpibtpower leaves the power pin an input. */
+	run("-f /dev/gpioc1 -p 0 -H -I -r 14 cycle");
+	run("-f /dev/gpioc1 -p 0 -H -I -r 14 on");
+	run("-f /dev/gpioc1 -p 0 -H -I -r 14 off");
+	OFF("/dev/gpioc1", 0);
+	CHECK(gpioStubPin("/dev/gpioc0", 14)->output == 0);	/* RTS let go */
+	CHECK(gpioStubPin("/dev/gpioc1", 7) == NULL);
 }
 
 /* Command line errors: usage, exit EX_USAGE, nothing opened. */
@@ -214,7 +276,7 @@ testUsage(void)
 	run("-f /dev/gpioc0 -p 42 -r y on");
 	failsWith(EX_USAGE, "-r: not a pin number: y");
 	run("-f /dev/gpioc0 -p 4095 status");
-	CHECK_EQ(r.status, 0);
+	CHECK_EQ(r.status, 1);		/* fresh pin: an input */
 	argv[0] = (char *)"prog";
 	argv[1] = (char *)"-f";
 	argv[2] = (char *)"/dev/gpioc0";
@@ -272,6 +334,12 @@ testErrors(void)
 	runFail("-f /dev/gpioc0 -p 42 status");
 	failsWith(EX_IOERR, "stage status: pin 42 on /dev/gpioc0");
 	CHECK_STR(r.out, "");
+	gpioStubReset();
+	gpioStub->failConfig = 1;
+	runFail("-f /dev/gpioc1 -p 0 -I status");
+	failsWith(EX_IOERR, "stage status: pin 0 on /dev/gpioc1");
+	CHECK_STR(r.out, "");
+	CHECK_EQ(stubLogCount("get"), 0);
 }
 
 int
@@ -283,6 +351,7 @@ main(void)
 	testSoc();
 	testExpander();
 	testRts();
+	testDirection();
 	testUsage();
 	testErrors();
 	return (testDone("rpibtpower"));

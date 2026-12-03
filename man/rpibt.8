@@ -57,6 +57,11 @@ A failed start prints
 .Dq rpibt: stage Ar name Ns Li " failed" ,
 undoes what ran, last stage first, ends with the radio powered off and
 returns 1.
+The power line is driven off after every failure, also when the speed
+check fails before the power stage: off is the power line as an output
+driven low, and a line left as found may be an input, which on the Pi 4
+lets the radio power up.
+This path is tested on the host only.
 .Pp
 .Cm stop
 stops the stack, ends

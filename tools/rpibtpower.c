@@ -37,6 +37,11 @@
  * unless it is configured with a high preset, and its read-back is the
  * inverse of the level written.
  *
+ * Off is always the power line as an output driven low.  On the Pi 4 the
+ * radio powers up while that pin is an input, so no command leaves it one,
+ * and status warns (exit 1) when it finds it one: the radio's state is
+ * then undefined (docs/hardware.md section 3.2).
+ *
  * -r names a SoC pin that is held as an output, low, while the radio is
  * powered.  It asserts the radio's CTS when the UART driver does not
  * drive RTS (docs/chip.md, power-up step 2).  The pin may live on another
@@ -195,12 +200,22 @@ powerCycle(const struct options *o, gpio_handle_t handle)
 	powerOn(o, handle);
 }
 
-/* Print the level of the power line, 0 or 1, honouring -I. */
-static void
+/*
+ * Print the level of the power line, 0 or 1, honouring -I.  Returns 0 when
+ * the pin is an output, 1 with a warning when it is not: the radio's state
+ * is then undefined (an input lets the Pi 4 radio power up).
+ */
+static int
 powerStatus(const struct options *o, gpio_handle_t handle)
 {
+	gpio_config_t cfg;
 	gpio_value_t value;
 
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.g_pin = (gpio_pin_t)o->pin;
+	if (gpio_pin_config(handle, &cfg) < 0)
+		err(EX_IOERR, "stage status: pin %ld on %s", o->pin,
+		    o->device);
 	value = gpio_pin_get(handle, (gpio_pin_t)o->pin);
 	if (value == GPIO_VALUE_INVALID)
 		err(EX_IOERR, "stage status: pin %ld on %s", o->pin,
@@ -209,6 +224,12 @@ powerStatus(const struct options *o, gpio_handle_t handle)
 		value = (value == GPIO_VALUE_HIGH) ? GPIO_VALUE_LOW :
 		    GPIO_VALUE_HIGH;
 	printf("%d\n", value == GPIO_VALUE_HIGH ? 1 : 0);
+	if ((cfg.g_flags & GPIO_PIN_OUTPUT) != 0)
+		return (0);
+	fflush(stdout);
+	warnx("pin %ld on %s is not an output: radio state undefined; "
+	    "\"off\" drives it low", o->pin, o->device);
+	return (1);
 }
 
 int
@@ -217,7 +238,7 @@ main(int argc, char **argv)
 	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0 };
 	gpio_handle_t handle;
 	const char *cmd;
-	int ch;
+	int ch, rc;
 
 	while ((ch = getopt(argc, argv, "f:p:HIR:r:")) != -1) {
 		switch (ch) {
@@ -249,6 +270,7 @@ main(int argc, char **argv)
 		usage();
 	cmd = argv[0];
 
+	rc = 0;
 	handle = openController(o.device);
 	if (strcmp(cmd, "on") == 0)
 		powerOn(&o, handle);
@@ -257,11 +279,11 @@ main(int argc, char **argv)
 	else if (strcmp(cmd, "cycle") == 0)
 		powerCycle(&o, handle);
 	else if (strcmp(cmd, "status") == 0)
-		powerStatus(&o, handle);
+		rc = powerStatus(&o, handle);
 	else {
 		gpio_close(handle);
 		usage();
 	}
 	gpio_close(handle);
-	return (0);
+	return (rc);
 }

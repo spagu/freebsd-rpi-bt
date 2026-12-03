@@ -49,6 +49,21 @@ gpioStubClearFail(void)
 	memset(gpioStub, 0, offsetof(struct gpioStub, pins));
 }
 
+/* The model of (dev, pin), NULL if that pin was never used. */
+struct gpioPinModel *
+gpioStubPin(const char *dev, int pin)
+{
+	struct gpioPinModel *p;
+	int i;
+
+	for (i = 0; i < GPIOSTUB_PINS; i++) {
+		p = &gpioStub->pins[i];
+		if (strcmp(p->dev, dev) == 0 && p->pin == pin)
+			return (p);
+	}
+	return (NULL);
+}
+
 /* True if dev is modelled as the expander. */
 static int
 isExpander(const char *dev)
@@ -111,6 +126,20 @@ gpio_close(gpio_handle_t h)
 
 	stubLog("close %s", devices[h]);
 	devices[h][0] = '\0';
+}
+
+int
+gpio_pin_config(gpio_handle_t h, gpio_config_t *cfg)
+{
+	struct gpioPinModel *p = pinOf(h, cfg->g_pin);
+
+	stubLog("config %s %u", devices[h], cfg->g_pin);
+	if (gpioStub->failConfig) {
+		errno = EIO;
+		return (-1);
+	}
+	cfg->g_flags = p->output ? GPIO_PIN_OUTPUT : GPIO_PIN_INPUT;
+	return (0);
 }
 
 int

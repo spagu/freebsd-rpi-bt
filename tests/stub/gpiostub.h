@@ -26,6 +26,7 @@ struct gpioPinModel {
 struct gpioStub {
 	int	failOpen, failFlags, failSet, failInput;	/* 1-based, 0 = never */
 	int	failGet;					/* 1 = invalid read */
+	int	failConfig;					/* 1 = config read fails */
 	int	nOpen, nFlags, nSet, nInput;
 	struct gpioPinModel pins[GPIOSTUB_PINS];
 };
@@ -38,5 +39,7 @@ void gpioStubInit(void);
 void gpioStubReset(void);
 /* Keep the pins, drop failure injection and call counters. */
 void gpioStubClearFail(void);
+/* The model of (dev, pin), NULL if that pin was never used. */
+struct gpioPinModel *gpioStubPin(const char *dev, int pin);
 
 #endif /* GPIOSTUB_H */
