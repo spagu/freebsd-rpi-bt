@@ -73,12 +73,13 @@ A monorepo.
 | --- | --- |
 | `driver/` | module `ng_h4` and the pure H4 framer |
 | `lib/` | HCI, tty, patch loader code shared by the programs |
-| `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list` |
+| `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list`, `radio-test.sh` (on-board test, [docs/testing.md](docs/testing.md)) |
 | `rc.d/` | `rpibt`, the start script |
 | `firmware/` | the radios' patch files and their licence |
 | `tests/` | host tests, stub tests, shell tests |
 | `man/` | `ng_h4(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
-| `docs/` | background, findings, chip, hardware, plan, testing, coexistence |
+| `docs/` | background, findings, chip, hardware, uart-speed, plan, testing, coexistence |
+| `dts/` | `rpibt-uart-clock.dtso`, overlay giving the PL011 a baud clock |
 
 ## Documentation
 
@@ -88,6 +89,7 @@ A monorepo.
 - [docs/findings.md](docs/findings.md): the kernel and userland interfaces the node relies on.
 - [docs/chip.md](docs/chip.md): framing, commands, patch file, speeds, address.
 - [docs/hardware.md](docs/hardware.md): UART, pins, power line and console per board.
+- [docs/uart-speed.md](docs/uart-speed.md): PL011 baud clock and flow control on stock GENERIC, ways around, untested procedure above 115200.
 - [docs/coexistence.md](docs/coexistence.md): the Wi-Fi firmware's coexistence settings.
 - [firmware/README.md](firmware/README.md), [CHANGELOG.md](CHANGELOG.md)
 

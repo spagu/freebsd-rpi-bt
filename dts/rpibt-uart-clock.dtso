@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: BSD-2-Clause
+//
+// rpibt-uart-clock: give the PL011 of the SoC the property FreeBSD's uart(4)
+// reads for its baud clock. Without it dev.uart.N.rclk is 0 and the driver
+// never writes the baud divisor (docs/uart-speed.md, sections 1 and 2).
+//
+// 48000000 is the firmware's default UART0 clock (init_uart_clock, legacy
+// config.txt documentation). It has NOT been checked on a board that the
+// clock really runs at that value: run the probe of docs/uart-speed.md,
+// section 5 step 1, first. A wrong value changes the speed of every open of
+// the port, the console included.
+//
+// Compile (any host with dtc; -@ keeps the label of the target in the blob):
+//
+//     dtc -@ -I dts -O dtb -o rpibt-uart-clock.dtbo dts/rpibt-uart-clock.dtso
+//
+// Install, ONE of the two ways (not both):
+//
+//  a) Raspberry Pi firmware: copy the .dtbo to overlays/ of the FAT boot
+//     partition (/boot/msdos/overlays/ under FreeBSD) and add
+//         dtoverlay=rpibt-uart-clock
+//     to config.txt (/boot/msdos/config.txt).
+//  b) FreeBSD loader: copy the .dtbo to /boot/dtb/overlays/ and add
+//         fdt_overlays="rpibt-uart-clock"
+//     to /boot/loader.conf. The loader only applies an overlay whose root
+//     "compatible" shares a string with the board's root node
+//     (stand/fdt/fdt_loader_cmd.c:385-425), hence the list below.
+//
+// Way back: remove the line from config.txt or loader.conf (and the file),
+// reboot. If the console is garbled, do it on the SD card from another
+// computer.
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835", "brcm,bcm2837", "brcm,bcm2711";
+
+	fragment@0 {
+		target = <&uart0>;
+		__overlay__ {
+			clock-frequency = <48000000>;
+		};
+	};
+};

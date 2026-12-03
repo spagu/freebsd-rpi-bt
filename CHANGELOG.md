@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `tools/radio-test.sh` and `tools/radio-test-lib.sh`: on-board test script for the first sessions against the real radio (stages power, probe, patch, attach, stack; N cycles, each undone in reverse and checked; one summary line per cycle; log flushed before every step; refuses the console UART and a running rc.d start). Installed to `PREFIX/share/rpibt/`. Host tests with stub commands: 156 checks in `tests/sh/test_radio_test.sh` and `test_radio_test_fail.sh`; `tests/sh/test_make.sh` covers the install paths. Not run on a board.
+- [docs/uart-speed.md](docs/uart-speed.md) and `dts/rpibt-uart-clock.dtso`: how `rclk` of the PL011 can become non-zero without a kernel rebuild (a `clock-frequency` overlay, nothing else for a non-console UART), divisor table, flow control options, untested procedure for the Zero 2 W. Read from sources only; the overlay is not compiled or booted.
 - **Code complete; nothing has run against the real radio (2026-12-03).**
   - `driver/`: module `ng_h4`, netgraph node type `h4`, hooks `tty` (to `ng_tty(4)`) and `hook` (to `ng_hci(4)`), control messages `get_stat`, `reset_stat`, `reset`; pure framer `h4frame.c` shared with userland.
   - `lib/`: HCI encoding and decoding, tty line, command exchange, patch file validation and the bring-up of the radio.
@@ -18,6 +20,8 @@ All notable changes to this project will be documented in this file.
 - **Built** with `-Werror` on FreeBSD 15.1-RELEASE-p7 arm64: module and programs on a Pi Zero 2 W and on a Pi 5 (GENERIC). Not built on a Pi 4 (board not reachable).
 - **Run on the Pi Zero 2 W against a simulated radio** (a script answering HCI commands on a pseudo-terminal; the real radio is in reset and its UART is the console there): `kldload`/`kldunload` of `ng_h4` 10 of 10; `rpibtprobe` decoded 4 of 4 answers; `rpibtfw` sent 174 of 174 records of `BCM43430B0.hcd`; `service bluetooth onestart ubt8` built the stack unchanged; `hccontrol -n ubt8hci read_bd_addr` 10 of 10; `kldunload` with the node in use refused; link torn down under 200 running `hccontrol` commands without a panic; 10 of 10 full cycles with no node left; `rc.d/rpibt` `onestart`, `onestatus`, `onestop` 3 of 3.
 - **Not run:** anything against the real radio: the `config.txt` change that frees its UART, the power line, the first HCI exchange, the patch load on the chip, inquiry, `l2ping`, pairing, Low Energy, coexistence measurements, any run on a Pi 4. The Pi 5 cannot be reached at all: FreeBSD 15.1 has no driver for its radio's UART.
+
+- **First run against the real radio (Zero 2 W): no answer.** With `disable-bt` removed the radio leaves reset and signals ready, the clock overlay sets `rclk`, but the PL011 transmits nothing under FreeBSD when it is not the firmware's console UART. Cause open; [docs/testing.md](docs/testing.md), section 2a.
 
 ### Changed
 - [docs/plan.md](docs/plan.md): decisions recorded (route, names, node name `ubt8`, 115200 without `CRTSCTS`, tty kept open, patch files in the repository), each working assumption marked held, not held or open, parts brought in line with the code.

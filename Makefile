@@ -13,6 +13,8 @@ MANDIR?=	${PREFIX}/share/man
 INSTALL?=	install
 
 FWDIR=		${DESTDIR}${PREFIX}/share/rpibt/firmware
+TESTDIR=	${DESTDIR}${PREFIX}/share/rpibt
+TESTTOOLS=	radio-test.sh radio-test-lib.sh
 MAN4=		ng_h4.4
 MAN8=		rpibt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 
@@ -22,9 +24,10 @@ help:
 	@echo "make firmware   fetch and verify the patch files into firmware/"
 	@echo "make install    module to MODDIR, programs to PREFIX/sbin, rc.d/rpibt to"
 	@echo "                PREFIX/etc/rc.d, firmware to PREFIX/share/rpibt/firmware,"
+	@echo "                radio-test.sh (on-board test) to PREFIX/share/rpibt,"
 	@echo "                manual pages to MANDIR (root)"
 	@echo "make install-man    install man/*.4 and man/*.8 as .gz into MANDIR/man4, man8"
-	@echo "make uninstall  remove module, programs, rc script and manual pages (firmware stays)"
+	@echo "make uninstall  remove module, programs, rc script, radio-test.sh and manual pages (firmware stays)"
 	@echo "make uninstall-man  remove the manual pages"
 	@echo "                DESTDIR, PREFIX (/usr/local), MODDIR (/boot/modules) and"
 	@echo "                MANDIR (PREFIX/share/man) move the targets"
@@ -51,6 +54,10 @@ install: module tools install-man
 	cd tools && ${MAKE} DESTDIR=${DESTDIR} PREFIX=${PREFIX} install
 	${INSTALL} -d ${DESTDIR}${PREFIX}/etc/rc.d
 	${INSTALL} -m 0555 rc.d/rpibt ${DESTDIR}${PREFIX}/etc/rc.d/rpibt
+	${INSTALL} -d ${TESTDIR}
+.for t in ${TESTTOOLS}
+	${INSTALL} -m 0555 tools/${t} ${TESTDIR}/${t}
+.endfor
 	sh tools/fetch-firmware.sh -i -d ${FWDIR}
 
 uninstall: uninstall-man
@@ -58,6 +65,9 @@ uninstall: uninstall-man
 	@if [ -z "${DESTDIR}" ]; then kldxref ${MODDIR}; fi
 	rm -f ${DESTDIR}${PREFIX}/etc/rc.d/rpibt
 	cd ${DESTDIR}${PREFIX}/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach
+.for t in ${TESTTOOLS}
+	rm -f ${TESTDIR}/${t}
+.endfor
 	@echo "firmware left in ${FWDIR}"
 
 install-man:

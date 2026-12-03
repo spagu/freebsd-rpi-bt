@@ -15,7 +15,7 @@ sh tests/run-stub-tests.sh coverage   # per-file line coverage of the FreeBSD-on
 | Group | Files | Result on the last run | What it covers |
 | --- | --- | --- | --- |
 | C tests of pure code and `lib/` | `tests/test_*.c`, 16 programs | 2749 assertions, 0 failures | `driver/h4frame.c` (framing, resynchronisation, limits, accept mask, idle drop); `lib/bthci.c` (command and event encoding, decoding); `lib/btaddr.c` (parse, format, default-address test, address from the board serial); `lib/hcd.c` (patch file validation, subversion to file name); `lib/btplan.c` (address decision); `lib/btuart*.c` (tty line, command exchange, trace, error and timeout paths, injected I/O faults, against a radio simulated on a pseudo-terminal); `lib/btbringup*.c` and `lib/btpatchfile.c` (every step and every failure of the bring-up, including a full patch file) |
-| Shell tests | `tests/sh/test_*.sh` | 154 checks, 0 failures | `tools/fetch-firmware.sh` (43: verify, copy, download, bad sums, partial files); `tools/firmware.list` against the files in `firmware/` (19); `rc.d/rpibt` with stub programs (33: stage order, undo in reverse, Pi 4 flags, stale stack, no power pin, no serial, already running, stop, status); the top-level and `tools/` Makefiles under BSD make, dry run (59: install and uninstall paths with `DESTDIR`, `PREFIX`, `MODDIR`, `MANDIR` moved, help text) |
+| Shell tests | `tests/sh/test_*.sh` | 317 checks, 0 failures | `tools/fetch-firmware.sh` (43: verify, copy, download, bad sums, partial files); `tools/firmware.list` against the files in `firmware/` (19); `rc.d/rpibt` with stub programs (33: stage order, undo in reverse, Pi 4 flags, stale stack, no power pin, no serial, already running, stop, status); `tools/radio-test.sh` with stub commands (156: order of steps per stage, arguments from every variable, summary fields, failing step at each stage, refusals, `-k`, `MISMATCH`, signals, log written ahead of each step); the top-level and `tools/` Makefiles under BSD make, dry run (66: install and uninstall paths with `DESTDIR`, `PREFIX`, `MODDIR`, `MANDIR` moved, help text) |
 | FreeBSD-only code on stubs | `tests/stub/` | 1030 assertions, 0 failures | `tools/rpibtpower.c` on a stub `libgpio` (121); `tools/rpibtattach.c` and `tools/rpibtlink.c` on a stub `libnetgraph`, `libutil` and `kldload` (215); the `ng_h4` node (`driver/ng_h4.c`, `ng_h4_data.c`, `ng_h4_msg.c`) on a kernel shim (694: hooks, receive and transmit paths, counters, control messages, lifetime) |
 
 Line coverage is measured per source file: 100% of the lines of each of the 17 files (11 in `driver/h4frame.c` and `lib/`, 6 FreeBSD-only files on stubs). The host-built files also have the limit enforced by `make coverage` (100% for `h4frame`, `bthci`, `btaddr`, `hcd`, `btplan`; 98% for the rest); the stub coverage run enforces 98%.
@@ -50,6 +50,29 @@ One defect found by this run is fixed: a link that dies without `stop` leaves `u
 
 Read-only reads on the same board that day settled items of [hardware.md](hardware.md), [findings.md](findings.md) and [chip.md](chip.md): `sysctl dev.uart.0.rclk` is 0 (PL011, the only UART, `/dev/ttyu0` and `/dev/cuau0`); `/boot/kernel/ng_tty.ko` and `ng_hci.ko` exist; one GPIO controller `/dev/gpioc0`; pin 42 reads 0; pins 30 to 33 are inputs and pin 43 is alt0 with `dtoverlay=disable-bt`; `kern.console` is `ttyu0,ttyv0`; `ofwdump -P serial-number /` prints the node, the property name, a hex dump and the value as a quoted string.
 
+## 2a. Board run of 2026-12-03, real radio: no answer yet
+
+Pi Zero 2 W, FreeBSD 15.1-RELEASE-p7 GENERIC, with the owner's consent to change `config.txt`. The stock file was restored afterwards.
+
+Configuration tried: `dtoverlay=disable-bt` removed, `enable_uart=1` added (route B of [hardware.md](hardware.md)), later with the overlay of [uart-speed.md](uart-speed.md) (`clock-frequency` 48000000 on `/soc/serial@7e201000`).
+
+| Check | Result |
+| --- | --- |
+| Board restarts with the change, Wi-Fi up | 2 of 2 |
+| PL011 is `uart0` (`/dev/cuau0`) and no longer the console; the mini UART is `uart1`, `kern.console` `ttyu1` | read |
+| Pins 30 to 33 at `alt3`, pin 42 (power line) output high after boot, pin 43 `alt0` | read |
+| `dev.uart.0.rclk` with the overlay | 48000000 (0 without it) |
+| Firmware's view of the UART clock (mailbox property through `/dev/vcio`) | on, 48000000 Hz |
+| `rpibtpower -r 31 cycle`: pin 31 driven low, then pin 30 (the radio's ready line) reads 0 | the radio is powered and signals ready |
+| `rpibtprobe` at 115200, with and without the overlay, with and without `-r 31`, 150 ms and 2 s after power-up | no answer, 0 of 4 commands |
+| `rpibtprobe` at nominal 9600, 57600, 230400, 460800, 921600, 1843200, 3000000 | no answer |
+| Transmit pin 32 sampled as a GPIO (about 750000 samples in 1.5 s) while 200 zero bytes are written at 1200 baud | never low: the PL011 sends nothing |
+| Interrupt count of `uart0` (`vmstat -i`, `intc0,65`) after these writes | 0 |
+
+Reading: the radio leaves reset and waits, but the PL011 does not transmit under FreeBSD when it is not the UART the boot firmware used as its console. The cause is not known **[U]**. Ruled out: the line speed, the `rclk` value, the firmware's clock state. Reads of the PL011 and clock-manager registers through `/dev/mem` returned repeating values and are not trusted. Probes still open: the same exchange with the radio on the mini UART (which works as the console in this configuration), and a kernel-side read of the PL011 registers (`CR`, `IBRD`, `FR`) after an open.
+
+Left on the board for the next run: `/boot/msdos/config.txt.rpibt-bak` (stock file), `/boot/msdos/config.txt.rpibt-pl011` (the configuration above), `/boot/msdos/overlays/rpibt-uart-clock.dtbo` (unused while no `dtoverlay=` line names it).
+
 ## 3. Not run yet
 
 Nothing has run against the real radio. Each row is one board session still needed.
@@ -70,3 +93,51 @@ Nothing has run against the real radio. Each row is one board session still need
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3, no method is fixed yet |
 | Pi 4: build, `config.txt`, the power line on the firmware expander (`/dev/gpioc1` pin 0, `-H -I`), the UART name, the pins 30 and 31 mux | the owner at the board; the board was not reachable |
 | Pi 5 | nothing to run: FreeBSD 15.1 has no driver for the UART the radio sits on |
+
+## 4. On-board test script
+
+`tools/radio-test.sh` (installed as `PREFIX/share/rpibt/radio-test.sh` with `radio-test-lib.sh` beside it) is what the sessions of section 3 run. Written and host-tested on stub commands (`tests/sh/test_radio_test.sh`, `test_radio_test_fail.sh`); **not run on a board**. As root, one person at the board:
+
+```sh
+sh tools/radio-test.sh -s power                 # power line only
+sh tools/radio-test.sh -s probe -n 10           # + rpibtprobe, 10 cycles
+sh tools/radio-test.sh -n 10 -l /root/rt.log    # all stages (default stage: stack)
+RPIBT_POWER_PIN=0 RPIBT_POWER_FLAGS="-H -I" RPIBT_GPIO_DEVICE=/dev/gpioc1 sh tools/radio-test.sh   # Pi 4
+```
+
+Options: `-n cycles` (default 1), `-s stage`, `-l logfile` (default `/root/radio-test.log`, appended), `-k` (keep `ng_h4` loaded). Settings come from `RPIBT_TTY`, `RPIBT_SPEED`, `RPIBT_GPIO_DEVICE`, `RPIBT_POWER_PIN`, `RPIBT_POWER_FLAGS`, `RPIBT_RTS_PIN`, `RPIBT_RTS_GPIO_DEVICE`, `RPIBT_FIRMWARE_DIR`, `RPIBT_FIRMWARE_FILE`, `RPIBT_BDADDR`, `RPIBT_NODE`, `RPIBT_BINDIR`, `RPIBT_MODULE` with the defaults of `rc.d/rpibt`, plus `RPIBT_PIDFILE` (`/var/run/rpibt.pid`) and `RPIBT_ALLOW_CONSOLE`. The first output line lists every setting in effect, `uname -r` and the module file; the second names the log.
+
+| Stage | Steps (each includes the stages above it) |
+| --- | --- |
+| `power` | `rpibtpower cycle`, `status` must read 1 |
+| `probe` | `rpibtprobe`: reset, version, address, name |
+| `patch` | `rpibtfw`: version before and after, records, time |
+| `attach` | load `ng_h4` if absent, `rpibtattach`, node present, `get_stat` counters |
+| `stack` | `service bluetooth onestart <node>`, `hccontrol read_bd_addr` and `read_local_version_information`, counters again |
+
+Each cycle ends by undoing what it did in reverse (`onestop`, SIGTERM to `rpibtattach` through its pid file, power off, `kldunload ng_h4` unless `-k`) and checks that nothing is left (no node named `<node>*`, pid file gone, module unloaded unless `-k`; the last two only from stage `attach`). A failed step is a result: the cycle undoes everything and the next one runs. Every step is written to the log before it runs and its result after, and the log is synced to disk in between, so after a stop the last `step` line without a `result` line names the step that hung.
+
+Summary line, one per cycle:
+
+```
+cycle 3: stage=stack result=ok version=0x2209/0x4106 addr=b8:27:eb:12:34:56 time_ms=612 rx=20 tx=20 errors=0
+radio-test: 10 of 10 cycles ok
+```
+
+| Field | Meaning |
+| --- | --- |
+| `stage` | last stage that completed (`none` if the first failed) |
+| `result` | `ok`, or `FAILED:<step>` of the first failed step (`power-cycle`, `power-line`, `probe`, `patch`, `module-load`, `attach`, `node-present`, `counters`, `counters-parse`, `stack-start`, `read-bd-addr`, `read-version`, `stack-stop`, `attach-stop`, `power-off`, `module-unload`, `clean-check`, `interrupted`, `mismatch`) |
+| `version` | LMP subversion before and after the patch (`-` if not reached); before comes from `rpibtfw`, else from `rpibtprobe` |
+| `addr` | last address seen: `rpibtprobe`, then `rpibtfw`, then `hccontrol read_bd_addr` |
+| `time_ms` | patch time reported by `rpibtfw` |
+| `rx`, `tx` | `pcktsRecv`, `pcktsSent` of the last `get_stat` |
+| `errors` | sum of `badIndicator`, `oversize`, `skipped`, `idleResets`, `dropsIn`, `dropsOut`, `errorsOut` |
+
+The first passing cycle is the reference: a later passing cycle with another version or address is `FAILED:mismatch` and the line ends with `MISMATCH`. Exit status 0 only if every cycle is ok.
+
+**Gate:** `N of N cycles ok` with `errors=0` in every line, and the same `version` and `addr` in all of them. Anything else is a finding, not a pass.
+
+Safety: exit 2 before anything is touched if `RPIBT_TTY` is the system console (`kern.console` names `ttyu0` for `/dev/cuau0`; HCI bytes would mix with kernel messages) unless `RPIBT_ALLOW_CONSOLE=1`, or if `rpibt` is running from `rc.d` (live pid in the pid file). INT, TERM and HUP undo the current cycle and power the radio off. The script never edits `config.txt` or any boot file.
+
+Output it parses, to check on the board: `rpibtprobe` lines `lmp:        version N subversion 0x....` and `address:    xx:xx:xx:xx:xx:xx`; `rpibtfw` lines `version before: lmp subversion 0x....`, `version after:  lmp subversion 0x....`, `address: xx:xx:xx:xx:xx:xx`, `time: N ms`; `ngctl msg <node>: get_stat` fields `name=number` separated by blanks (`bytesRecv=97 pcktsRecv=10 ...`), any layout around them is ignored; `hccontrol read_bd_addr` the last `xx:xx:xx:xx:xx:xx` on any line. A get_stat reply without the eleven names fails the cycle as `counters-parse`.
