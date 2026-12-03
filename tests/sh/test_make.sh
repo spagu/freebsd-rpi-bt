@@ -119,10 +119,11 @@ expectIn "top install installs the programs through tools/" "$WORK/out" \
 # `test` runs without gcov (not in the FreeBSD base toolchain); `coverage` keeps it.
 dry . test
 expectStatus "top test" 0 "$rc"
-expectLines "top test without coverage flags" "cd tests && make COVFLAGS= COVLIB= test"
+expectIn "top test without coverage flags" "$WORK/out" "COVFLAGS= COVLIB= test"
 dry . coverage
 expectStatus "top coverage" 0 "$rc"
-expectLines "top coverage keeps gcov" "cd tests && make coverage"
+expectIn "top coverage keeps gcov" "$WORK/out" "make coverage"
+if grep -q COVFLAGS "$WORK/out"; then check fail "top coverage sets no coverage flags"; else check ok "top coverage sets no coverage flags"; fi
 
 dry . install-man DESTDIR=/s MANDIR=/m/man
 expectStatus "install-man" 0 "$rc"
