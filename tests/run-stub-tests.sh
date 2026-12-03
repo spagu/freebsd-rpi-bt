@@ -104,6 +104,20 @@ buildUart() {
 
 buildUart
 runTest uart
+# --- rpibtaux module against its own shim (auxk/) -------------------------
+# phandle_t is unsigned and FreeBSD compares it with -1, hence the -Wno.
+buildAux() {
+	d=aux
+	k="-D_KERNEL -I$stub/auxk -I$root/driver -Wno-sign-compare"
+	compile $d "$root/driver/rpibtaux/rpibtaux.c" $k
+	compile $d "$root/driver/auxmu.c" $k
+	compile $d "$stub/auxk/auxshim.c" $k
+	compile $d "$stub/aux_test.c" -I"$stub"
+	$CC $CFLAGS -o "$build/$d/test" "$build/$d"/*.o || exit 1
+}
+
+buildAux
+runTest aux
 
 # --- coverage -------------------------------------------------------------
 # covLine DIR SRC: print "<file> <pct>%" and fail under the threshold.
@@ -128,5 +142,6 @@ if [ "$mode" = coverage ]; then
 		covLine node "$root/driver/$f.c"
 	done
 	covLine uart "$root/driver/rpibtuart.c"
+	covLine aux "$root/driver/rpibtaux/rpibtaux.c"
 fi
 exit $status

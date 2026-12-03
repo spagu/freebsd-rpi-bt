@@ -99,6 +99,7 @@ expectStatus "top install" 0 "$rc"
 expectLines "top install" \
     "install -d /stage/boot/modules" \
     "install -m 0555 driver/ng_h4.ko /stage/boot/modules/ng_h4.ko" \
+    "install -m 0555 driver/rpibtaux/rpibtaux.ko /stage/boot/modules/rpibtaux.ko" \
     "install -d /stage/usr/local/etc/rc.d" \
     "install -m 0555 rc.d/rpibt /stage/usr/local/etc/rc.d/rpibt" \
     "install -d /stage/usr/local/share/rpibt" \
@@ -107,7 +108,9 @@ expectLines "top install" \
     "sh tools/fetch-firmware.sh -i -d /stage/usr/local/share/rpibt/firmware" \
     "install -d /stage/usr/local/share/man/man4 /stage/usr/local/share/man/man8" \
     "gzip -cn9 man/ng_h4.4 > /stage/usr/local/share/man/man4/ng_h4.4.gz" \
-    "chmod 0444 /stage/usr/local/share/man/man4/ng_h4.4.gz"
+    "chmod 0444 /stage/usr/local/share/man/man4/ng_h4.4.gz" \
+    "gzip -cn9 man/rpibtaux.4 > /stage/usr/local/share/man/man4/rpibtaux.4.gz" \
+    "chmod 0444 /stage/usr/local/share/man/man4/rpibtaux.4.gz"
 for p in $MAN8; do
 	expectLines "top install man" \
 	    "gzip -cn9 man/$p > /stage/usr/local/share/man/man8/$p.gz" \
@@ -136,6 +139,7 @@ dry . install DESTDIR=/s PREFIX=/opt/x MODDIR=/m
 expectLines "top install moved" \
     "install -d /s/m" \
     "install -m 0555 driver/ng_h4.ko /s/m/ng_h4.ko" \
+    "install -m 0555 driver/rpibtaux/rpibtaux.ko /s/m/rpibtaux.ko" \
     "install -m 0555 rc.d/rpibt /s/opt/x/etc/rc.d/rpibt" \
     "install -m 0555 tools/radio-test.sh /s/opt/x/share/rpibt/radio-test.sh" \
     "sh tools/fetch-firmware.sh -i -d /s/opt/x/share/rpibt/firmware" \
@@ -150,14 +154,15 @@ expectIn "kldxref runs on a real install" "$WORK/out" 'if [ -z "" ]; then kldxre
 dry . uninstall DESTDIR=/stage
 expectStatus "top uninstall" 0 "$rc"
 expectLines "top uninstall" \
-    "rm -f /stage/boot/modules/ng_h4.ko" \
+    "rm -f /stage/boot/modules/ng_h4.ko /stage/boot/modules/rpibtaux.ko" \
     "rm -f /stage/usr/local/etc/rc.d/rpibt" \
     "cd /stage/usr/local/sbin && rm -f rpibtprobe rpibtfw rpibtpower rpibtattach" \
     "rm -f /stage/usr/local/share/rpibt/radio-test.sh" \
     "rm -f /stage/usr/local/share/rpibt/radio-test-lib.sh" \
     "echo \"firmware left in /stage/usr/local/share/rpibt/firmware\""
 expectLines "top uninstall man" \
-    "rm -f /stage/usr/local/share/man/man4/ng_h4.4.gz"
+    "rm -f /stage/usr/local/share/man/man4/ng_h4.4.gz" \
+    "rm -f /stage/usr/local/share/man/man4/rpibtaux.4.gz"
 for p in $MAN8; do
 	expectLines "top uninstall man" "rm -f /stage/usr/local/share/man/man8/$p.gz"
 done
@@ -186,4 +191,5 @@ expectIn "help lists install-man" "$WORK/out" "make install-man"
 expectIn "help lists uninstall-man" "$WORK/out" "make uninstall-man"
 expectIn "help names MANDIR" "$WORK/out" "MANDIR"
 expectIn "help names radio-test.sh" "$WORK/out" "radio-test.sh (on-board test) to PREFIX/share/rpibt,"
+expectIn "help names rpibtaux.ko" "$WORK/out" "driver/rpibtaux/rpibtaux.ko"
 finish

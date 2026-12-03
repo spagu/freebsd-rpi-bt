@@ -22,6 +22,9 @@ opt_*.h
 /driver/rpi5bt/arm
 /driver/rpi5bt/arm64
 /driver/rpi5bt/x86
+/driver/rpibtaux/@
+/driver/rpibtaux/arm
+/driver/rpibtaux/x86
 
 # The four programs built in tools/
 /tools/rpibtprobe

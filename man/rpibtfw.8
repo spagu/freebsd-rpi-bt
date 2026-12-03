@@ -108,6 +108,19 @@ is 0: the PL011 then gets no baud clock, the radio would switch and the host
 would stay at the old speed.
 See
 .Pa docs/uart-speed.md .
+On the mini UART
+.Po
+.Dq sysctl dev.uart.N.%desc
+is
+.Dq BCM2835 Mini-UART
+.Pc
+.Va rclk
+plays no part: the driver divides a fixed 250 MHz, right only with
+.Li core_freq=250
+in
+.Pa config.txt .
+There a speed is refused when that divisor misses it by more than 2%;
+230400, 460800 and 921600 pass, 1000000 and 3000000 do not.
 A tty that is not a numbered UART, or a clock that cannot be read, is not
 a reason to refuse.
 .It Fl z
@@ -164,7 +177,13 @@ A refused speed gives
 .Li reason=noBaudClock ,
 .Li speed
 and
-.Li rclk=0 .
+.Li rclk=0 ,
+or on the mini UART
+.Li result=refused ,
+.Li reason=miniUartDivisor ,
+.Li speed
+and
+.Li errorPermille .
 .El
 .Pp
 With neither
@@ -225,6 +244,7 @@ Ask a script-friendly question:
 rpibtfw -c -q -d /dev/cuau0 -s 921600
 .Ed
 .Sh SEE ALSO
+.Xr rpibtaux 4 ,
 .Xr rpibt 8 ,
 .Xr rpibtpower 8 ,
 .Xr rpibtprobe 8

@@ -78,6 +78,27 @@ elapsedMs(const struct timespec *a, const struct timespec *b)
 }
 
 /*
+ * The mini UART has no rclk: uart_mu divides a fixed 250 MHz (right only
+ * with core_freq=250 in config.txt, docs/hardware.md).  Refuse a speed that
+ * its divisor misses by more than AUXMU_ERROR_MAX thousandths.
+ */
+static int
+checkMiniUart(const char *tty, uint32_t speed, int quiet)
+{
+	uint32_t err = btMiniUartError(speed);
+
+	if (btMiniUartSpeedOk(speed))
+		return (EX_OK);
+	if (quiet)
+		printf("result=refused\nreason=miniUartDivisor\nspeed=%u\n"
+		    "errorPermille=%u\n", (unsigned)speed, (unsigned)err);
+	warnx("%s: cannot set %u bit/s: the mini UART's divisor of 250 MHz "
+	    "misses it by %u.%u%%; use 230400, 460800 or 921600", tty,
+	    (unsigned)speed, (unsigned)(err / 10), (unsigned)(err % 10));
+	return (EX_CONFIG);
+}
+
+/*
  * Can the line run at speed?  The PL011 changes its divisor only when the
  * kernel knows its baud clock (dev.uart.N.rclk, docs/uart-speed.md); with
  * rclk 0 the speed command would be sent and the host never follow.  Refuse
@@ -88,7 +109,11 @@ static int
 checkSpeed(const char *tty, uint32_t speed, int quiet, unsigned long *rclk)
 {
 	*rclk = 1;
-	if (speed <= LINE_SPEED || btUartRclk(tty, rclk) != 0)
+	if (speed <= LINE_SPEED)
+		return (EX_OK);
+	if (btUartIsMiniUart(tty))
+		return (checkMiniUart(tty, speed, quiet));
+	if (btUartRclk(tty, rclk) != 0)
 		return (EX_OK);
 	if (!btSpeedNeedsClock(speed, *rclk))
 		return (EX_OK);

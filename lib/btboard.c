@@ -25,13 +25,14 @@
  * SUCH DAMAGE.
  */
 
-/* Board questions: serial number and UART baud clock, see btboard.h. */
+/* Board questions: serial number, UART baud clock and kind, see btboard.h. */
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "auxmu.h"
 #include "btboard.h"
 
 #define ANSWER_MAX	4096
@@ -131,33 +132,76 @@ btTtyUnit(const char *path)
 	return (*p == '\0' ? (int)unit : -1);
 }
 
-int
-btRclkName(const char *path, char *name, size_t nameLen)
+/* The sysctl leaf of the uart(4) unit of a tty, "dev.uart.0.rclk"; 0 or -1. */
+static int
+uartSysctlName(const char *path, const char *leaf, char *name, size_t nameLen)
 {
 	int unit = btTtyUnit(path);
 
 	if (unit < 0)
 		return (-1);
-	snprintf(name, nameLen, "dev.uart.%d.rclk", unit);
+	snprintf(name, nameLen, "dev.uart.%d.%s", unit, leaf);
 	return (0);
+}
+
+/* Value of that sysctl, first line only; 0 or -1. */
+static int
+uartSysctl(const char *path, const char *leaf, char *buf, size_t len)
+{
+	char name[40], cmd[80];
+
+	if (uartSysctlName(path, leaf, name, sizeof(name)) != 0)
+		return (-1);
+	snprintf(cmd, sizeof(cmd), "sysctl -n %s 2>/dev/null", name);
+	if (readCommand(cmd, buf, len) != 0)
+		return (-1);
+	buf[strcspn(buf, "\n")] = '\0';
+	return (0);
+}
+
+int
+btRclkName(const char *path, char *name, size_t nameLen)
+{
+
+	return (uartSysctlName(path, "rclk", name, nameLen));
 }
 
 int
 btUartRclk(const char *path, unsigned long *rclk)
 {
-	char name[40], cmd[80], buf[64], *end;
+	char buf[64], *end;
 	unsigned long v;
 
-	if (btRclkName(path, name, sizeof(name)) != 0)
-		return (-1);
-	snprintf(cmd, sizeof(cmd), "sysctl -n %s 2>/dev/null", name);
-	if (readCommand(cmd, buf, sizeof(buf)) != 0)
+	if (uartSysctl(path, "rclk", buf, sizeof(buf)) != 0)
 		return (-1);
 	v = strtoul(buf, &end, 10);
-	if (end == buf || (*end != '\n' && *end != '\0'))
+	if (end == buf || *end != '\0')
 		return (-1);
 	*rclk = v;
 	return (0);
+}
+
+int
+btUartIsMiniUart(const char *path)
+{
+	char buf[64];
+
+	return (uartSysctl(path, "%desc", buf, sizeof(buf)) == 0 &&
+	    strcmp(buf, BT_MINI_UART_DESC) == 0);
+}
+
+uint32_t
+btMiniUartError(uint32_t speed)
+{
+
+	return (auxMuErrorPermille(AUXMU_CLOCK, speed));
+}
+
+int
+btMiniUartSpeedOk(uint32_t speed)
+{
+
+	return (btMiniUartError(speed) <= AUXMU_ERROR_MAX);
 }
 
 int

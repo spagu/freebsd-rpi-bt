@@ -297,6 +297,28 @@ testFwRefusal(void)
 	CHECK(has(r.out, "records sent: 4\n"));
 	radioDown();
 
+	/*
+	 * The mini UART: rclk 0 is no reason to refuse, uart_mu's divisor of
+	 * 250 MHz is.  Nothing reaches the radio either way (-c).
+	 */
+	stubProg("sysctl", "case $2 in *.%desc) echo 'BCM2835 Mini-UART';; "
+	    "*) echo 0;; esac");
+	radioPlain();
+	runTool(rpibtfwMain, "-c -d %s -s 460800", ttyLink);
+	CHECK_EQ(r.status, 0);
+	CHECK(has(r.out, "460800 bit/s possible\n"));
+	runTool(rpibtfwMain, "-c -d %s -s 3000000", ttyLink);
+	CHECK_EQ(r.status, EX_CONFIG);
+	CHECK(has(r.err, "cannot set 3000000 bit/s"));
+	CHECK(has(r.err, "misses it by 5.4%"));
+	runTool(rpibtfwMain, "-c -q -d %s -s 1000000", ttyLink);
+	CHECK_EQ(r.status, EX_CONFIG);
+	allKeyValue(r.out);
+	CHECK(has(r.out, "result=refused\nreason=miniUartDivisor\n"
+	    "speed=1000000\nerrorPermille=24\n"));
+	CHECK_EQ(frLogCount(&g.r), 0);
+	radioDown();
+
 	/* A tty that is no uart(4) unit, or no sysctl: not a reason to refuse. */
 	stubProg("sysctl", "echo 0");
 	radioPlain();

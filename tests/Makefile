@@ -12,6 +12,7 @@
 #       `make clean` first (the objects are not rebuilt on a flag change).
 #
 #   test_h4frame, test_h4frame_rules   driver/h4frame.c
+#   test_auxmu           driver/auxmu.c (mini UART: rpibtaux verdicts, baud)
 #   test_bthci, test_btaddr, test_hcd, test_btplan   the pure lib files
 #   test_btuart          lib/btuart.c   (command cycle, pty fake radio)
 #   test_btuartfault     lib/btuart.c   (full queue, injected OS failures)
@@ -70,13 +71,13 @@ LDLIBS =		$(COVLIB) -lpthread
 # Objects of the code under test, built once with coverage.
 PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o
 PL011 =		$(B)/pl011regs.o
-BOARD =		$(B)/btboard.o
+BOARD =		$(B)/btboard.o $(B)/auxmu.o
 TOOLS =		$(B)/rpibtfw.o $(B)/rpibtprobe.o
 TTY =		$(B)/btuart.o $(B)/btuartline.o $(B)/btuartutil.o
 BRING =		$(B)/btbringup.o $(B)/btbringuptail.o $(B)/btpatchfile.o
 RADIO =		$(B)/fakeradio.o $(B)/fakeanswer.o $(B)/wraps.o
 
-ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_bthci \
+ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_auxmu $(B)/test_bthci \
 		$(B)/test_btaddr $(B)/test_hcd $(B)/test_btplan \
 		$(B)/test_btuart $(B)/test_btuartfault $(B)/test_btuartline $(B)/test_btuartutil \
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
@@ -105,7 +106,7 @@ test: $(ALL)
 	    else sh run-stub-tests.sh || exit 1; fi; fi
 
 coverage: test
-	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd btplan pl011regs rpi5btrule rpi5btregs
+	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd auxmu btplan pl011regs rpi5btrule rpi5btregs
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
 	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
 	@sh shcover.sh $(B)/shcover 98 $(BTTESTS) -- $(BTSCRIPTS)
@@ -120,6 +121,9 @@ $(B)/h4frame.o: $(DRIVER)/h4frame.c $(DRIVER)/h4frame.h
 $(B)/pl011regs.o: $(DRIVER)/pl011regs.c $(DRIVER)/pl011regs.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/pl011regs.o $(DRIVER)/pl011regs.c
+$(B)/auxmu.o: $(DRIVER)/auxmu.c $(DRIVER)/auxmu.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/auxmu.o $(DRIVER)/auxmu.c
 $(B)/bthci.o: $(LIB)/bthci.c $(LIB)/bthci.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/bthci.o $(LIB)/bthci.c
@@ -151,7 +155,7 @@ $(B)/btpatchfile.o: $(LIB)/btpatchfile.c $(LIB)/btbringup.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btpatchfile.o $(LIB)/btpatchfile.c
 
-$(B)/btboard.o: $(LIB)/btboard.c $(LIB)/btboard.h
+$(B)/btboard.o: $(LIB)/btboard.c $(LIB)/btboard.h $(DRIVER)/auxmu.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btboard.o $(LIB)/btboard.c
 $(B)/rpi5btrule.o: $(RPI5)/rpi5btrule.c $(RPI5)/rpi5btrule.h
@@ -189,6 +193,9 @@ $(B)/test_h4frame_rules: test_h4frame_rules.c testlib.h $(B)/h4frame.o
 $(B)/test_pl011regs: test_pl011regs.c testlib.h $(PL011)
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_pl011regs test_pl011regs.c $(PL011) $(LDLIBS)
+$(B)/test_auxmu: test_auxmu.c testlib.h $(B)/auxmu.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_auxmu test_auxmu.c $(B)/auxmu.o $(LDLIBS)
 $(B)/test_bthci: test_bthci.c testlib.h $(B)/bthci.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_bthci test_bthci.c $(B)/bthci.o $(LDLIBS)
@@ -231,9 +238,9 @@ $(B)/test_btbringup_real: test_btbringup_real.c $(HDRS) $(PURE) $(TTY) $(BRING) 
 $(B)/test_btpatchfile: test_btpatchfile.c $(HDRS) $(B)/btpatchfile.o $(RADIO)
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_btpatchfile test_btpatchfile.c $(B)/btpatchfile.o $(RADIO) $(B)/btaddr.o $(B)/bthci.o $(TTY) $(B)/h4frame.o $(WRAP) $(LDLIBS)
-$(B)/test_btboard: test_btboard.c testlib.h wraps.h $(B)/btboard.o $(B)/wraps.o
+$(B)/test_btboard: test_btboard.c testlib.h wraps.h $(BOARD) $(B)/wraps.o
 	@mkdir -p $(B)
-	$(CC) $(TESTCFLAGS) -o $(B)/test_btboard test_btboard.c $(B)/btboard.o $(B)/wraps.o $(WRAP) $(LDLIBS)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btboard test_btboard.c $(BOARD) $(B)/wraps.o $(WRAP) $(LDLIBS)
 $(B)/stubrun.o: stub/stubrun.c stub/stubrun.h
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -U_GNU_SOURCE -c -o $(B)/stubrun.o stub/stubrun.c

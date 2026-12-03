@@ -2,7 +2,8 @@
 #
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
-# The four programs, built from tools/*.c, lib/*.c and driver/h4frame.c.
+# The four programs, built from tools/*.c, lib/*.c, driver/h4frame.c and
+# driver/auxmu.c.
 # BSD make, FreeBSD cc.  Targets: all, clean, install.
 #   make install [DESTDIR=/stage] [PREFIX=/usr/local]   -> ${PREFIX}/sbin
 
@@ -24,7 +25,7 @@ PROGS=		rpibtprobe rpibtfw rpibtpower rpibtattach
 # What each program really needs.
 COMMON=		bthci.c btuart.c btuartline.c btuartutil.c h4frame.c
 PROBE_SRCS=	rpibtprobe.c btaddr.c hcd.c ${COMMON}
-FW_SRCS=	rpibtfw.c btaddr.c btboard.c btbringup.c btbringuptail.c \
+FW_SRCS=	rpibtfw.c auxmu.c btaddr.c btboard.c btbringup.c btbringuptail.c \
 		btpatchfile.c \
 		btplan.c hcd.c ${COMMON}
 POWER_SRCS=	rpibtpower.c
@@ -44,13 +45,15 @@ HDRS=		${LIBDIR}/bthci.h ${LIBDIR}/btaddr.h ${LIBDIR}/btboard.h \
 		${LIBDIR}/btuart.h \
 		${LIBDIR}/btuartint.h ${LIBDIR}/btbringup.h \
 		${LIBDIR}/btbringupint.h ${LIBDIR}/btplan.h ${LIBDIR}/hcd.h \
-		${DRVDIR}/h4frame.h ${DRVDIR}/ng_h4.h ${.CURDIR}/rpibtlink.h
+		${DRVDIR}/auxmu.h ${DRVDIR}/h4frame.h ${DRVDIR}/ng_h4.h \
+		${.CURDIR}/rpibtlink.h
 COMPILE=	${CC} ${CFLAGS} ${WARNS} ${INCS} -c
 
 all: ${PROGS}
 
-# Explicit rules, no .PATH: the kernel build leaves its own h4frame.o in
-# driver/, and that object must never be picked up here.
+# Explicit rules, no .PATH: the kernel builds leave their own h4frame.o in
+# driver/ and auxmu.o in driver/rpibtaux/, and those objects must never be
+# picked up here.
 .for s in ${LIB_SRCS}
 ${s:.c=.o}: ${LIBDIR}/${s} ${HDRS}
 	${COMPILE} ${LIBDIR}/${s} -o ${.TARGET}
@@ -61,6 +64,8 @@ ${s:.c=.o}: ${.CURDIR}/${s} ${HDRS}
 .endfor
 h4frame.o: ${DRVDIR}/h4frame.c ${HDRS}
 	${COMPILE} ${DRVDIR}/h4frame.c -o ${.TARGET}
+auxmu.o: ${DRVDIR}/auxmu.c ${HDRS}
+	${COMPILE} ${DRVDIR}/auxmu.c -o ${.TARGET}
 
 rpibtprobe: ${PROBE_OBJS}
 	${CC} ${LDFLAGS} -o ${.TARGET} ${PROBE_OBJS}
