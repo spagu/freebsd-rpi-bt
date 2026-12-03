@@ -105,6 +105,14 @@ expectEq "start, Pi 4 flags: arguments" "$(lines \
     "rpibtattach -d /dev/cuau1 -s 921600 -n ubt3 -p /var/run/rpibt.pid" \
     "info: rpibt: ubt3 is up")" "$(cat "$LOG")"
 
+# Pi 5: the tty and the gpio controller of rpi5bt.ko, BT_ON is pin 29, no
+# power flags (docs/pi5.md section 4).
+reset; conf rpibt_tty=/dev/cuau1 rpibt_gpio_device=/dev/gpioc0 rpibt_power_pin=29
+runRc start
+expectStatus "start, Pi 5" 0 "$rc"
+expectIn "start, Pi 5: power line" "$LOG" "rpibtpower -f /dev/gpioc0 -p 29 cycle"
+expectIn "start, Pi 5: tty" "$LOG" "rpibtfw -d /dev/cuau1 -s 115200"
+
 reset; conf rpibt_rts_gpio_device=/dev/gpioc2 rpibt_rts_pin=7 rpibt_firmware_dir=/d
 runRc start
 expectIn "rts device and pin" "$LOG" "$POWER -R /dev/gpioc2 -r 7 cycle"

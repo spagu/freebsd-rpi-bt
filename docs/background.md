@@ -7,7 +7,6 @@ The Wi-Fi chips of the Raspberry Pi 4 Model B, Pi 5 Model B and Pi Zero 2 W carr
 | Mark | Meaning |
 | --- | --- |
 | **[F]** | FreeBSD 15.1-RELEASE-p7 kernel sources (`/usr/src/sys` on the Zero 2 W) and the manual pages installed on that board (mdoc source, `zcat /usr/share/man/...`); file and line given |
-| **[L]** | Linux `drivers/net/wireless/broadcom/brcm80211/brcmfmac` (`master`, read from git.kernel.org on 2026-11-29): `btcoex.c`, `cfg80211.c`, `common.c` |
 | **[O]** | OpenBSD `sys/dev/ic/bwfm.c` and `sys/dev/sdmmc/if_bwfm_sdio.c` (`master` of the source mirror, read on 2026-11-29) |
 | **[R]** | read on a board, or from the Wi-Fi driver's repository (file or command named) |
 | **[U]** | unverified: to be checked on the chip, with the probe given |

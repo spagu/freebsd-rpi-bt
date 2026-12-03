@@ -6,10 +6,9 @@ What the Bluetooth radio of the Pi Zero 2 W (Wi-Fi chip 43430/43436 family, patc
 
 | Mark | Meaning |
 | --- | --- |
-| **[S]** | Bluetooth Core Specification v5.4 (HTML edition), Volume 4 (HCI transport layers) Part A "UART Transport Layer", sections 1 to 4 read. Volume 4 Part E / Volume 2 Part E (HCI packet formats and commands) was **not** re-read; its layouts are the long-standing ones and are cross-checked against [L] and [Z] where marked "[S+L]" |
-| **[L]** | Linux `master` of torvalds/linux: `drivers/bluetooth/btbcm.c` and `btbcm.h` (last commit touching `btbcm.c`: 371d165), `hci_bcm.c` (4dd10fb), `hci_h4.c` (5299db9), `hci_serdev.c`, `hci_uart.h`; file and function named |
+| **[S]** | Bluetooth Core Specification v5.4 (HTML edition), Volume 4 (HCI transport layers) Part A "UART Transport Layer", sections 1 to 4 read. Volume 4 Part E / Volume 2 Part E (HCI packet formats and commands) was **not** re-read; claims that rest on those parts are marked "[S, not re-read]" and are the long-standing layouts |
 | **[Z]** | BlueZ `master`, `tools/hciattach_bcm43xx.c` (last commit ae29fcb) and the table row `bcm43xx` in `tools/hciattach.c` |
-| **[P]** | Raspberry Pi: `RPi-Distro/pi-bluetooth` `usr/bin/btuart`, `usr/bin/bthelper` (6d8eeb2); `raspberrypi/linux` branch `rpi-6.12.y` (75fdb7c) device trees `bcm2708-rpi-bt.dtsi`, `bcm271x-rpi-bt.dtsi`, `bcm2710-rpi-zero-2-w.dts`, `bcm2711-rpi-4-b.dts`, `bcm2712-rpi-5-b.dts`; `RPi-Distro/bluez-firmware` branch `pios/trixie` (924fde7), the four patch files, parsed by this project (hex dump) |
+| **[P]** | Raspberry Pi: `RPi-Distro/pi-bluetooth` `usr/bin/btuart`, `usr/bin/bthelper` (6d8eeb2); `RPi-Distro/bluez-firmware` branch `pios/trixie` (924fde7), the four patch files, parsed by this project (hex dump). Device tree facts of the boards are in [hardware.md](hardware.md) |
 | **[F]** | FreeBSD `bb03631` (15.1 branch checkout used by the project): `share/man/man9/firmware.9` |
 | **[U]** | unverified: to be checked on the chip, with the probe given |
 
@@ -29,14 +28,14 @@ One indicator byte, then the packet **[S]** Part A §2 Table 2.1:
 | 0x04 | HCI Event |
 | 0x05 | HCI ISO Data |
 
-Packet headers (all multi-byte fields little-endian) **[S+L]** (the receive tables of `hci_h4.c` and `h4_recv.h` list the same four inbound types: ACL, SCO, event, ISO):
+Packet headers (all multi-byte fields little-endian) **[S, not re-read]**:
 
 | Type | Header after the indicator | Length field | Header size | Max payload |
 | --- | --- | --- | --- | --- |
 | Command | opcode LE16, length 1 byte | offset 2, 1 byte | 3 | 255 |
-| ACL | handle and flags LE16 (12-bit handle, 2-bit PB, 2-bit BC), length LE16 | offset 2, 2 bytes | 4 | 65535 by the format; the controller's buffer size (Read Buffer Size) is the real limit. Linux sizes its buffer for 1024 (`HCI_MAX_ACL_SIZE`) |
+| ACL | handle and flags LE16 (12-bit handle, 2-bit PB, 2-bit BC), length LE16 | offset 2, 2 bytes | 4 | 65535 by the format; the controller's buffer size (Read Buffer Size) is the real limit. |
 | SCO | handle and flags LE16, length 1 byte | offset 2, 1 byte | 3 | 255 |
-| Event | event code 1 byte, length 1 byte | offset 1, 1 byte | 2 | 255 (Linux buffer: 260 with header) |
+| Event | event code 1 byte, length 1 byte | offset 1, 1 byte | 2 | 255 |
 | ISO | handle and flags LE16 (12-bit handle, 2-bit PB, 1-bit TS), length LE16 whose upper two bits are reserved | offset 2, 14 bits | 4 | 16383 |
 
 Section numbers of the packet formats (Vol 4 Part E §5.4.x) are from memory **[U]** (probe: read the section list of the spec).
@@ -49,9 +48,9 @@ Section numbers of the packet formats (Vol 4 Part E §5.4.x) are from memory **[
 
 ## 2. HCI basics
 
-**Command packet** **[S+L]**: `01 | opcode LE16 | plen | params`. Opcode = OGF << 10 | OCF; OGF 0x3F is vendor-specific. 0xFC2E = OGF 0x3F, OCF 0x02E, sent as bytes `2E FC`.
+**Command packet** **[S, not re-read]**: `01 | opcode LE16 | plen | params`. Opcode = OGF << 10 | OCF; OGF 0x3F is vendor-specific. 0xFC2E = OGF 0x3F, OCF 0x02E, sent as bytes `2E FC`.
 
-**Command Complete** (event 0x0E) **[S+L]**: `04 0E len | Num_HCI_Command_Packets | opcode LE16 | return params`; the first return byte is the status (0 = success). `len` = 3 + length of return params. **Command Status** (event 0x0F): `04 0F 04 | status | Num_HCI_Command_Packets | opcode LE16`. The vendor commands below all answer with Command Complete; BlueZ reads its status at byte 6 of the event (`04 0E 04 01 op op st`) **[Z]**, Linux treats a non-zero status as failure **[L]**.
+**Command Complete** (event 0x0E) **[S, not re-read]**: `04 0E len | Num_HCI_Command_Packets | opcode LE16 | return params`; the first return byte is the status (0 = success). `len` = 3 + length of return params. **Command Status** (event 0x0F): `04 0F 04 | status | Num_HCI_Command_Packets | opcode LE16`. The vendor commands below all answer with Command Complete; BlueZ reads its status at byte 6 of the event (`04 0E 04 01 op op st`) **[Z]**.
 
 | Command | Opcode | Sent bytes | Reply (Command Complete) |
 | --- | --- | --- | --- |
@@ -60,34 +59,34 @@ Section numbers of the packet formats (Vol 4 Part E §5.4.x) are from memory **[
 | Read_BD_ADDR | 0x1009 | `01 09 10 00` | `04 0E 0A 01 09 10 00 a0 a1 a2 a3 a4 a5`: status, then the address least significant byte first |
 | Read_Local_Name | 0x0C14 | `01 14 0C 00` | `04 0E FC 01 14 0C 00 <248 bytes>`: status, then the name, NUL padded |
 
-Reply sizes are those Linux checks: version 9 bytes, name 249 bytes (status plus 248), address 7 bytes (status plus 6) **[L]** `btbcm_read_local_version`, `btbcm_read_local_name`, `btbcm_check_bdaddr`. Linux reads the manufacturer as 15 (`bcm_proto.manufacturer`) **[L]**.
+Reply sizes: version 9 bytes, name 249 bytes (status plus 248), address 7 bytes (status plus 6) **[S, not re-read]**.
 
 ## 3. Bring-up order
 
-Speeds: the radio starts at 115200 bit/s (`bcm_proto.init_speed`; `bcm43xx` row of `hciattach`) **[L][Z]**. Line settings 8 data bits, no parity, 1 stop bit are the spec's RS232 table; those lines were not in the fetched text **[U]** (probe: a captured Reset exchange at 115200 8N1).
+Speeds: the radio starts at 115200 bit/s (`bcm43xx` row of `hciattach`) **[Z]**. Line settings 8 data bits, no parity, 1 stop bit are the spec's RS232 table; those lines were not in the fetched text **[U]** (probe: a captured Reset exchange at 115200 8N1).
 
-1. **Power low, then high.** Drive the power line (`shutdown-gpios`, active high: high = radio on) low, then high **[P]** dtsi. Linux sleeps 100 to 120 ms after every change of that line, so each power cycle in Linux has at least 100 ms low and waits 100 to 120 ms after high before the first command **[L]** `bcm_gpio_set_power`. The data sheet's minimum low time is not known **[U]** (probe: shorten the low time until the Reset exchange fails). Proposal for this project: at least 100 ms low, at least 120 ms after high.
-2. **Host UART at 115200, flow control on.** For the compatible `brcm,bcm43438-bt` Linux drives the host RTS line around the power-up (`drive_rts_on_open`) and refuses to start when the UART has no flow-control support **[L]** `bcm_open`. The polarity it drives RTS to is not stated in the source read **[U]** (probe: a scope on RTS during power-up).
-3. **HCI_Reset** `01 03 0C 00`, expect `04 0E 04 01 03 0C 00`. Linux then waits 100 ms **[L]** `btbcm_reset`.
-4. **Read_Local_Version** `01 01 10 00`. The LMP subversion picks the patch name in Linux (§8) **[L]** `btbcm_initialize`. BlueZ reads the local name instead (step 5) **[Z]**.
-5. **Read_Local_Name** `01 14 0C 00` (BlueZ: the name's first bytes are matched as a prefix of the patch file name) **[Z]**. Linux reads it only after the patch, for the log **[L]**. The name before the patch **[U]** (probe: this command on each chip).
-6. **Vendor reads, for information** (Linux only, before the patch): `01 79 FC 00` Read Verbose Config Version Info, 7 return bytes: [0] status, [1] chip id, [5..6] build LE16; `01 6E FC 00` Read Controller Features, 9 return bytes, [1] is the feature byte **[L]** `btbcm_read_verbose_config`, `btbcm_read_controller_features`. Neither picks the patch on a UART radio; the USB-only `0xFC5A` is not used here.
-7. **Optional early speed change** (Linux does it before the patch, BlueZ too): see 11 and 12; at this point the radio runs the ROM code **[L]** `hci_uart_setup`, **[Z]** `bcm43xx_init`. A loader may skip it and download at 115200; the speed gain is for the 30 to 64 kB file only.
-8. **Download Minidriver** `01 2E FC 00`, expect `04 0E 04 01 2E FC 00`. Wait **50 ms** (Linux and BlueZ agree) **[L]** `btbcm_patchram`, **[Z]** `bcm43xx_load_firmware`.
-9. **Every record of the patch file** (§4), each sent with the H4 indicator, each answered by a Command Complete before the next is sent in Linux. BlueZ reads one event per record without checking its status and flushes the port after each **[Z]**.
-10. **Launch RAM** is the last record (§4). Wait **250 ms** in Linux, **200 ms** in BlueZ **[L][Z]**. The radio is back at **115200** after the launch: BlueZ comments "Controller speed has been reset to def speed" and resets its host speed; Linux sets the host to 115200 right after the patch **[Z][L]** `bcm_setup`.
-11. **HCI_Reset again** (both do), then optionally Read_Local_Version, Read_Local_Name and the vendor reads for the log. Linux repeats the whole `btbcm_initialize` here **[L]** `btbcm_finalize`.
+1. **Power low, then high.** Drive the power line (`shutdown-gpios`, active high: high = radio on) low, then high ([hardware.md](hardware.md) section 3). The minimum low time and the wait after high before the first command are not stated in any source read **[U]** (probe: shorten the low time and the wait until the Reset exchange fails). This project's choice, not a hardware requirement: at least 100 ms low, at least 120 ms after high.
+2. **Host UART at 115200, flow control on.** The radio's UART has CTS/RTS wired on all three boards ([hardware.md](hardware.md) section 3). Whether the radio needs RTS asserted around the power-up, and at which level, is not stated in any source read **[U]** (probe: a scope on RTS during power-up).
+3. **HCI_Reset** `01 03 0C 00`, expect `04 0E 04 01 03 0C 00`. This project waits 100 ms before the next command; the minimum is not stated in any source read **[U]** (probe: send Read_Local_Version right after the reply).
+4. **Read_Local_Version** `01 01 10 00`. The LMP subversion tells the chip revision; which value belongs to which patch file (§8) is **[U]**. BlueZ reads the local name instead (step 5) **[Z]**.
+5. **Read_Local_Name** `01 14 0C 00` (BlueZ: the name's first bytes are matched as a prefix of the patch file name) **[Z]**. The name before the patch **[U]** (probe: this command on each chip).
+6. **Vendor reads, for information** are not used: the vendor read commands that report the chip id, build and feature bits are not described in any source this project may use **[U]** (probe: the vendor's HCI command reference, or a captured Pi OS exchange). Nothing in this order depends on them.
+7. **Optional early speed change** (BlueZ does it before the patch **[Z]** `bcm43xx_init`): see 11 and 12; at this point the radio runs the ROM code. A loader may skip it and download at 115200; the speed gain is for the 30 to 64 kB file only.
+8. **Download Minidriver** `01 2E FC 00`, expect `04 0E 04 01 2E FC 00`. Wait **50 ms** (BlueZ **[Z]** `bcm43xx_load_firmware`; this project's choice too, the minimum is **[U]**).
+9. **Every record of the patch file** (§4), each sent with the H4 indicator, this project waits for each Command Complete before the next record (its choice). BlueZ reads one event per record without checking its status and flushes the port after each **[Z]**.
+10. **Launch RAM** is the last record (§4). This project waits **250 ms**; BlueZ waits **200 ms** **[Z]**; the minimum is **[U]** (probe: shorten the wait until the first command fails). The radio is back at **115200** after the launch: BlueZ comments "Controller speed has been reset to def speed" and resets its host speed **[Z]**.
+11. **HCI_Reset again** (BlueZ does **[Z]**), then optionally Read_Local_Version and Read_Local_Name for the log.
 12. **Write_BD_ADDR** if the address is a default one (§6): `01 01 FC 06 a0 a1 a2 a3 a4 a5`, address least significant byte first, expect `04 0E 04 01 01 FC 00`. The new address is in force after the next HCI_Reset (the Pi script resets after writing) **[P]** `bthelper`. BlueZ writes it before the final speed change **[Z]**.
-13. **Final speed.** Optional `01 45 FC 01 01` Write UART Clock Setting (parameter 0x01 = 48 MHz, 0x02 = 24 MHz) only when the speed is **above 3000000**; Linux skips it when the device is flagged `no_uart_clock_set`, and flags 43430A0/A1 ACPI devices as limited to 2000000 because they "do not support 48MHz UART clock" **[L]** `bcm_set_baudrate`, `bcm43430_device_data`; BlueZ sends it for speeds above 3000000 **[Z]**. Then **Update UART Baud Rate** `01 18 FC 06 00 00 b0 b1 b2 b3` (two zero bytes, then the speed as LE32), expect `04 0E 04 01 18 FC 00`; **after** the Command Complete arrives, set the host UART to the same speed. Neither source waits between the event and the host switch **[L][Z]**. Pi default is 3000000: `00 00 C0 C6 2D 00`. A clock command is not needed up to 3000000.
-14. **Sleep mode** (Set Sleep Mode `0xFC27`, §7) is sent by Linux only when a host-wake interrupt is configured, which the Pi device trees do not do. BlueZ never sends it **[L]** `bcm_setup`, `bcm_request_irq`, **[Z]**.
-15. **SCO routing** (`0xFC1C`, Write PCM Interface Params, 5 bytes: routing, rate, frame sync, sync mode, clock mode **[L]** `btbcm.h`): the Pi helper sends `01 1C FC 05 01 02 00 01 01` to route SCO audio over HCI **[P]** `bthelper`; Linux sends PCM parameters only when the device tree has `brcm,bt-pcm-int-params`, which the Pi trees lack **[L]**. Meaning of each value **[U]** (probe: read back with `0xFC1D`, which returns status plus the 5 bytes **[L]**). Needed only for SCO over HCI; a first release can skip it.
+13. **Final speed.** Optional `01 45 FC 01 01` Write UART Clock Setting (parameter 0x01 = 48 MHz, 0x02 = 24 MHz) only when the speed is **above 3000000**; BlueZ sends it for speeds above 3000000 **[Z]**. Whether the 43430A0/A1 silicon takes speeds above 2000000 is not stated in any source read **[U]** (probe: Read_Local_Version to identify the revision, then a speed test on that chip). Then **Update UART Baud Rate** `01 18 FC 06 00 00 b0 b1 b2 b3` (two zero bytes, then the speed as LE32), expect `04 0E 04 01 18 FC 00`; **after** the Command Complete arrives, set the host UART to the same speed. BlueZ does not wait between the event and the host switch **[Z]**. Pi default is 3000000: `00 00 C0 C6 2D 00`. A clock command is not needed up to 3000000.
+14. **Sleep mode** (Set Sleep Mode `0xFC27`, §7) is not sent by this project, and BlueZ never sends it **[Z]**.
+15. **SCO routing** (`0xFC1C`, Write PCM Interface Params, 5 parameter bytes): the Pi helper sends `01 1C FC 05 01 02 00 01 01` to route SCO audio over HCI **[P]** `bthelper`. The name and meaning of each of the 5 bytes **[U]** (probe: the vendor's HCI command reference, or a captured Pi OS exchange). Needed only for SCO over HCI; a first release can skip it.
 16. The controller is now an ordinary HCI controller; the stack takes over.
 
 ## 4. The patch (.hcd) file
 
 Parsed from `BCM43430A1.hcd`, `BCM43430B0.hcd`, `BCM4345C0.hcd`, `BCM4345C5.hcd` (all four obey the same layout, they end exactly on a record boundary) **[P]**:
 
-- A file is a sequence of records without the H4 indicator: **opcode LE16, length 1 byte, `length` payload bytes**; 3 + length bytes per record. Parsing to the end of the file consumes it exactly. Linux walks it the same way, stops when fewer than 3 bytes remain, and rejects a record whose length runs past the end ("Patch is corrupted") **[L]** `btbcm_patchram`.
+- A file is a sequence of records without the H4 indicator: **opcode LE16, length 1 byte, `length` payload bytes**; 3 + length bytes per record. Parsing to the end of the file consumes it exactly. This project's parser stops when fewer than 3 bytes remain and rejects a record whose length runs past the end as a corrupt file.
 - All records but the last are opcode **0xFC4C Write RAM**: payload = **target address LE32, then up to 251 data bytes** (file maxima: 255 total payload in three files, 204 in `BCM4345C0`). The first record of each file has a 70-byte payload and its data begins with the ASCII tag `BRCMcfgS`, a configuration block that holds the default address (§6) and the name string.
 - The last record is opcode **0xFC4E Launch RAM** with a 4-byte payload `FF FF FF FF`. The sent form: `01 4E FC 04 FF FF FF FF`, answer `04 0E 04 01 4E FC 00`. What the address 0xFFFFFFFF means (as against a real entry point) is not documented in the sources **[U]**.
 - Download Minidriver (0xFC2E) is **not** in the file; the loader sends it first (step 8).
@@ -102,20 +101,20 @@ Parsed from `BCM43430A1.hcd`, `BCM43430B0.hcd`, `BCM4345C0.hcd`, `BCM4345C5.hcd`
 
 `firmware/` and `tools/firmware.list` carry the first three files (the rows with a known board) and their SHA-256; BCM4345C5 was parsed from the same source but is not shipped.
 
-Waits: 50 ms after Download Minidriver, 250 ms (Linux) / 200 ms (BlueZ) after Launch RAM, 100 ms after each HCI_Reset in Linux **[L][Z]**. Baud after the launch: 115200 (step 10). Version and name after the patch: Linux prints the LMP subversion as `(aaa.bbb.ccc)` and the HCI revision's low 12 bits as "build", read again after the patch **[L]** `btbcm_initialize`; the build number is expected to change from the ROM value to the patch's, and the name strings found in the files are `BCM43430B0 37.4MHz wlbga_iLNA_iTR [Baseline: 0092]` and `BCM43455 37.4MHz Raspberry Pi 3+-0190` **[P]**. Whether Read_Local_Name returns those strings after the launch **[U]** (probe: Read_Local_Name and Read_Local_Version before and after the launch).
+Waits: 50 ms after Download Minidriver, 250 ms after Launch RAM (BlueZ: 200 ms **[Z]**), 100 ms after each HCI_Reset; the last two are this project's choices, the minimums are **[U]**. Baud after the launch: 115200 (step 10). Version and name after the patch: the build number is expected to change from the ROM value to the patch's **[U]**, and the name strings found in the files are `BCM43430B0 37.4MHz wlbga_iLNA_iTR [Baseline: 0092]` and `BCM43455 37.4MHz Raspberry Pi 3+-0190` **[P]**. Whether Read_Local_Name returns those strings after the launch **[U]** (probe: Read_Local_Name and Read_Local_Version before and after the launch).
 
 ## 5. Speed and flow control
 
 | Case | Speed | Flow | Source |
 | --- | --- | --- | --- |
-| Pi OS kernel driver, PL011 on the radio (all three boards) | `max-speed` 3000000 | RTS/CTS | **[P]** dtsi; Pi 5 node has `uart-has-rtscts`, `auto-flow-control` |
-| Pi OS kernel driver, mini UART (overlay `miniuart-bt`) | `max-speed` 230400 | none, no CTS/RTS pins | **[P]** `minibt` node (Zero 2 W and Pi 4 only) |
+| Firmware's tree, PL011 on the radio (all three boards) | `max-speed` 3000000 | RTS/CTS wired | the dumps and the Pi 5 board's tree, [hardware.md](hardware.md) section 3; the Pi 5 UART node has `uart-has-rtscts`, `auto-flow-control` |
+| Firmware's tree, mini UART node (Zero 2 W and Pi 4 only) | `max-speed` 460800 | flow control of that route **[U]** | the dumps, [hardware.md](hardware.md) sections 3.1, 3.2 (U7, U16) |
 | `btuart` script, PL011 with the 4-pin `uart0_pins` (CTS/RTS present) | 3000000 | `flow` | **[P]** |
 | `btuart`, PL011 without those pins | 921600 | `noflow` | **[P]** |
 | `btuart`, radio on the mini UART | 460800 | `noflow` | **[P]** |
 | BlueZ default row | 3000000 | `FLOW_CTL` | **[Z]** |
 
-The in-tree Zero 2 W tree lists the PL011 pins 30 to 33 (four pins: CTS, RTS, TX, RX); the in-tree Pi 4 tree lists two (32, 33) plus a placeholder `bt_pins`, and `btuart` tests the live tree for four pins; which pins the Pi 4 firmware sets up **[U]** (probe: `ofwdump` of `uart0_pins` on the Pi 4). The radio needs RTS/CTS at power-up: the Linux driver refuses a UART without flow control and drives RTS during power-up (step 2). The effect of running 3000000 with no flow control (lost bytes when the host stalls) is the reason the Pi script picks lower speeds without it; the chip's behaviour without CTS asserted at power-up **[U]** (probe: tie CTS low, run steps 1 to 4 and 13).
+The FreeBSD copy of the mainline tree gives the PL011 the pin groups 30, 31 and 32, 33 on the Zero 2 W and the Pi 4 ([hardware.md](hardware.md) sections 3.1, 3.2), and `btuart` tests the live tree for four pins **[P]**; which pins the Pi 4 firmware's own tree applies **[U]** (probe: `ofwdump` of the PL011 node on the Pi 4, or the firmware's `.dtb` on the card). Whether the radio needs RTS/CTS at power-up is step 2 **[U]**. The effect of running 3000000 with no flow control (lost bytes when the host stalls) is the reason the Pi script picks lower speeds without it; the chip's behaviour without CTS asserted at power-up **[U]** (probe: tie CTS low, run steps 1 to 4 and 13).
 
 ## 6. The radio's address
 
@@ -128,25 +127,24 @@ The in-tree Zero 2 W tree lists the PL011 pins 30 to 33 (four pins: CTS, RTS, TX
 | BCM4345C0 | `AC 1F 00 C0 45 43` | 43:45:C0:00:1F:AC |
 | BCM4345C5 | `AC 1F 00 C5 45 43` | 43:45:C5:00:1F:AC |
 
-- A radio showing one of these has no address of its own. Linux's list of "no configured address" values holds 43:43:A0:12:1F:AC, AA:AA:AA:AA:AA:AA and 43:45:C5:00:1F:AC for this family, not the three others above; it then takes the device tree `local-bd-address` **[L]** `btbcm_check_bdaddr`, `hci_bcm.c`. The Pi trees carry `local-bd-address = [00 00 00 00 00 00]` with `fallback-bd-address` (do not override a valid one) **[P]**; who fills it **[U]** (probe: `ofwdump` of the node on a running board; the Zero 2 W was read with the radio off).
+- A radio showing one of these has no address of its own. The Pi 5 board's device tree carries a 6-byte `local-bd-address` in the `bluetooth` node (all zero as dumped, [hardware.md](hardware.md) section 3.3); for the Zero 2 W and Pi 4 and for who fills it **[U]** (probe: `ofwdump` of the node on a running board; the Zero 2 W was read with the radio off).
 - The Pi helper treats any address starting `43:43:` or `43:45:`, or equal to AA:AA:AA:AA:AA:AA, as unset **[P]** `bthelper`. Rule from the board serial: take the 16 hex digits of `serial-number`, drop the first 8, keep the last three bytes (digits 3 to 8 of those 8), XOR each with 0xAA, and prefix `b8:27:eb`: printed `b8:27:eb:(s1^aa):(s2^aa):(s3^aa)` **[P]** `btuart`, `bthelper`. Example, tail bytes 12 34 56: `b8:27:eb:b8:9e:fc`. On FreeBSD the serial is read with `ofwdump -P serial-number /`, which prints the node, the property name, a hex dump and the value as a quoted string; `rc.d/rpibt` takes the quoted string (read on the Zero 2 W, 2026-12-03). `btuart` gives no address on a Pi 4 but `bthelper` computes the same rule for every board.
-- **Write_BD_ADDR parameter byte order: least significant byte first**, the reverse of the printed form. The Pi helper sends `(s3^aa) (s2^aa) (s1^aa) EB 27 B8` **[P]**; BlueZ stores its address type the same way **[Z]**; Linux copies the 6-byte `bdaddr_t` unchanged **[L]** `btbcm_set_bdaddr`. For `b8:27:eb:12:34:56` the command is `01 01 FC 06 56 34 12 EB 27 B8`.
+- **Write_BD_ADDR parameter byte order: least significant byte first**, the reverse of the printed form. The Pi helper sends `(s3^aa) (s2^aa) (s1^aa) EB 27 B8` **[P]**; BlueZ stores its address type the same way **[Z]**. For `b8:27:eb:12:34:56` the command is `01 01 FC 06 56 34 12 EB 27 B8`.
 
 ## 7. Sleep modes
 
-Set Sleep Mode `0xFC27`, 12 parameter bytes **[L]** `btbcm.h`: sleep mode (0 disabled, 1 UART, 3 USB), idle threshold host, idle threshold device (units of 300 ms), BT_WAKE active level, HOST_WAKE active level, allow host sleep in SCO, combine sleep and low-power modes, tri-state UART TX, USB auto sleep, USB resume timeout, break to host, pulsed host wake. Linux's default set: `01 02 02 01 hw 01 01 00 00 00 00 01` with `hw` = 1 if the host-wake interrupt is active low, else 0; sent only when a host-wake interrupt exists **[L]** `default_sleep_params`, `bcm_setup_sleep`. No Pi device tree has a host-wake or device-wakeup line (only `shutdown-gpios`) **[P]**, and neither Pi OS path sends the command, so the radio runs on its power-up default there. What that default is, and whether the radio stops listening on its UART when idle without BT_WAKE, **[U]** (probe: after the patch, leave the link idle 10 s, send Read_Local_Version, see whether it answers; repeat with RTS/CTS traces). A host without wake-line handling should send the command with mode 0 (`01 27 FC 0C 00` followed by the other 11 bytes as above) if the idle probe shows sleeping; this is this project's proposal, to be confirmed by that probe.
+Set Sleep Mode is vendor command `0xFC27`; its parameter layout is not described in any source this project may use **[U]** (probe: the vendor's HCI command reference, or a captured Pi OS exchange). The Pi 5 board's `bluetooth` node has only `shutdown-gpios` and no host-wake or device-wakeup line ([hardware.md](hardware.md) section 3.3); the other two boards' firmware trees **[U]** (hardware.md U15). The Pi helper scripts do not send the command **[P]**, nor does BlueZ **[Z]**, so on those paths the radio runs on its power-up default. What that default is, and whether the radio stops listening on its UART when idle without BT_WAKE, **[U]** (probe: after the patch, leave the link idle 10 s, send Read_Local_Version, see whether it answers; repeat with RTS/CTS traces). If the idle probe shows sleeping, a way to turn sleep off has to be found first (the layout above is **[U]**).
 
 ## 8. What differs between the families
 
 | | Zero 2 W (43430/43436 family) | Pi 4 B, Pi 5 B (CYW43455) |
 | --- | --- | --- |
-| Patch file | `BCM43430B0.hcd` expected; `BCM43430A1.hcd` for the older A1 silicon **[U]** (probe: LMP subversion from Read_Local_Version, 0x410C = B0, 0x2209 = A1 in Linux's table) | `BCM4345C0.hcd` (Linux table: subversion 0x6119) |
-| Name used by Linux | `brcm/BCM43430B0.hcd`, tried after a board-qualified name `brcm/BCM43430B0.<first compatible string of the board>.hcd` **[L]** | `brcm/BCM4345C0.hcd`, same scheme |
+| Patch file | `BCM43430B0.hcd` expected; `BCM43430A1.hcd` for the older A1 silicon **[U]** (probe: LMP subversion from Read_Local_Version on the board; the value for each file is not known) | `BCM4345C0.hcd` **[U]** (same probe) |
 | Name string in the patch | `BCM43430B0 37.4MHz wlbga_iLNA_iTR [Baseline: 0092]` | `BCM43455 37.4MHz Raspberry Pi 3+-0190` |
 | Default address in the patch | 43:43:B0:37:1F:AC (A1: 43:43:A1:12:1F:AC) | 43:45:C0:00:1F:AC |
-| `max-speed` in the device tree | 3000000 on PL011, 230400 on mini UART | 3000000 on PL011; Pi 5 uses a PL011 on the I/O controller (`uarta`, 3000000) |
-| Power line | SoC GPIO 42 | Pi 4: GPIO expander line 0 (not a SoC pin); Pi 5: GPIO 29 of the `gio` bank **[P]** |
-| UART clock command above 3 Mbit/s | Linux flags 43430A0/A1 as not supporting it (max 2000000, ACPI table only) **[L]** | none known to be needed; the Pi trees stay at 3000000 |
+| `max-speed` in the device tree | 3000000 on PL011, 460800 on mini UART | 3000000 on PL011; Pi 5 uses an SoC UART (`uarta`, `brcm,bcm7271-uart`, 3000000), not RP1 |
+| Power line | SoC GPIO 42 | Pi 4: GPIO expander line 0 (not a SoC pin); Pi 5: GPIO 29 of the `gio` bank ([hardware.md](hardware.md) section 3) |
+| UART clock command above 3 Mbit/s | 43430A0/A1 above 2000000 **[U]** (step 13) | none known to be needed; the nodes stay at 3000000 |
 | Radio's reported chip name before the patch | **[U]** | **[U]** (probe: Read_Local_Name on each board) |
 
 Which of the two Zero 2 W files its radio needs, and that no board-specific variant exists, is the first thing the first run on a board settles **[U]**.
@@ -158,7 +156,7 @@ Which of the two Zero 2 W files its radio needs, and that no board-specific vari
 | host to radio | `01 03 0C 00` | HCI_Reset |
 | radio to host | `04 0E 04 01 03 0C 00` | Reset complete |
 | host to radio | `01 01 10 00` | Read_Local_Version |
-| radio to host | `04 0E 0C 01 01 10 00 06 00 00 06 0F 00 19 61` | example reply only: HCI 6, rev 0, LMP 6, manufacturer 0x000F, subversion 0x6119 (the BCM4345C0 value in Linux's table); the other fields are made up **[U]** |
+| radio to host | `04 0E 0C 01 01 10 00 06 00 00 06 0F 00 19 61` | example reply only: HCI 6, rev 0, LMP 6, manufacturer 0x000F, subversion 0x6119 (a value chosen for the example); the other fields are made up **[U]** |
 | host to radio | `01 09 10 00` | Read_BD_ADDR |
 | radio to host | `04 0E 0A 01 09 10 00 AC 1F 00 C0 45 43` | unset address 43:45:C0:00:1F:AC |
 | host to radio | `01 14 0C 00` | Read_Local_Name |

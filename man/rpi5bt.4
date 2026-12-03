@@ -1,0 +1,165 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 3, 2026
+.Dt RPI5BT 4
+.Os
+.Sh NAME
+.Nm rpi5bt
+.Nd Raspberry Pi 5 Bluetooth UART and BT_ON line on an ACPI boot
+.Sh SYNOPSIS
+In
+.Xr loader.conf 5 :
+.Bd -literal -offset indent
+hw.rpi5bt.uart="2"
+hw.rpi5bt.gio="2"
+rpi5bt_load="YES"
+.Ed
+.Sh DESCRIPTION
+On a Raspberry Pi 5 started by the UEFI firmware with ACPI tables, the
+UART wired to the Bluetooth radio and the radio's power line (BT_ON, line
+29 of GIO bank 0) appear in no firmware table, so
+.Fx
+attaches no driver to them.
+The
+.Nm
+module adds them as children of
+.Va nexus0 ,
+with the register addresses and interrupt of the board's device tree file.
+It has two parts, each off until its loader tunable says otherwise:
+.Bl -tag -width ".Sy UART part"
+.It Sy UART part
+attaches
+.Xr uart 4
+to the block with the ns8250 class, register shift 2, 32-bit access and a
+96 MHz clock.
+The device takes the next
+.Xr uart 4
+unit, so on a board whose only other UART is the console it is
+.Pa /dev/cuau1 .
+Before the probe it clears bits 7 and 5 of the modem control register if
+either is set, since the ns8250 probe refuses the device otherwise.
+Hardware flow control is not set up.
+.It Sy GIO part
+offers GIO bank 0 as a
+.Xr gpio 4
+controller in which only pin 29, named
+.Dq BT_ON ,
+can be set.
+The other pins can be read and report no capabilities.
+The direction register is never written: pin 29 must already be an output.
+.El
+.Pp
+The module attaches only when every guard holds: SMBIOS product
+.Dq Raspberry Pi 5 Model B ,
+a boot firmware release on the module's list, an SMBIOS SKU that is a
+Pi 5 revision code, an attached
+.Va acpi0 ,
+and a free register range.
+The GIO part also refuses when any
+.Xr gpio 4
+device is attached already.
+A failed guard is logged once, and the part then does what it does with
+the value 0.
+.Ss GIO bank ownership
+BT_ON shares its 32-bit data word with WL_ON, the Wi-Fi power line, and
+the block has no register that sets or clears one bit.
+A change of one line is therefore a read, a store of the whole word and
+a read-back.
+While the GIO part is attached it holds the bank's register range, and
+its device belongs to devclass
+.Dq gpio .
+A Wi-Fi driver that maps the same bank for WL_ON cannot reserve the range
+then, and a driver that checks for an attached
+.Xr gpio 4
+device stops before it maps anything.
+Each store of pin 29 runs under a spin mutex and is followed by a
+read-back.
+If the store did not take, or any other output changed, the module logs
+both words and refuses every later store with
+.Er EIO
+until it is loaded again.
+Unloading leaves the line at the level it last had.
+.Sh LOADER TUNABLES
+Both are read when the module loads; both default to 0.
+.Bl -tag -width indent
+.It Va hw.rpi5bt.uart
+.Bl -tag -width 2n -compact
+.It 0
+nothing is mapped or read.
+.It 1
+check: the modem control, line control and interrupt enable registers
+are read once and logged; nothing is written and no device stays.
+.It 2
+attach
+.Xr uart 4 .
+.El
+.It Va hw.rpi5bt.gio
+.Bl -tag -width 2n -compact
+.It 0
+nothing is mapped or read.
+.It 1
+check: the data and direction words of GIO bank 0 and the twelve words of
+the pin controller are read once and logged; nothing is written and no
+device stays.
+.It 2
+attach the
+.Xr gpio 4
+controller.
+.El
+.El
+.Pp
+Any other value is logged and treated as 0.
+.Sh SYSCTL VARIABLES
+.Bl -tag -width indent
+.It Va hw.rpi5bt.uart_state
+.Dq off ,
+.Dq not used: Ar reason ,
+.Dq checked: mcr Ar x No lcr Ar x No ier Ar x ,
+or
+.Dq attached .
+.It Va hw.rpi5bt.gio_state
+.Dq off ,
+.Dq not used: Ar reason ,
+.Dq checked: data Ar x No dir Ar x ,
+.Dq attached: data Ar x No dir Ar x ,
+or
+.Dq failed: before Ar x No after Ar x .
+.El
+.Sh FILES
+.Bl -tag -width ".Pa /dev/gpiocN" -compact
+.It Pa /dev/cuau Ns Ar N
+the radio's UART
+.It Pa /dev/gpioc Ns Ar N
+the GIO bank, pin 29 BT_ON
+.El
+.Sh EXAMPLES
+Look before using, then use:
+.Bd -literal -offset indent
+kenv hw.rpi5bt.uart=1
+kenv hw.rpi5bt.gio=1
+kldload rpi5bt
+sysctl hw.rpi5bt
+kldunload rpi5bt
+kenv hw.rpi5bt.uart=2
+kenv hw.rpi5bt.gio=2
+kldload rpi5bt
+gpioctl -f /dev/gpioc0 -l
+.Ed
+.Sh SEE ALSO
+.Xr gpio 4 ,
+.Xr uart 4 ,
+.Xr gpioctl 8 ,
+.Xr rpibt 8 ,
+.Xr rpibtpower 8
+.Sh BUGS
+Compiled, not run on the board.
+The offsets of the data and direction words inside the GIO bank are not
+in any public document; check mode logs them for review, and the GIO part
+attaches only if the direction word matches the lines the board's device
+tree names (PWR_GPIO an input, WL_ON and BT_ON outputs).
+Whether the UART block runs at 96 MHz, whether its interrupt reaches the
+operating system, and the function the boot firmware leaves on the four
+UART pins are not known yet.
+Flow control is off.

@@ -11,6 +11,7 @@ The radio starts at 115200 bit/s ([chip.md](chip.md) section 3) and takes its pa
 | **[P]** | Raspberry Pi documentation: legacy `config.txt` page, `config.txt` boot options, the device tree section of the configuration page; the firmware's mailbox property interface page (power and clock ids, state bits) |
 | **[D]** | Broadcom *BCM2835 ARM Peripherals*, section 13 (UART, the PL011 of BCM2835/2836/2837), register or subsection given |
 | **[C]** | compiled only: built on the Zero 2 W with `-Werror` against its `/usr/src/sys`, never loaded |
+| **[T]** | ARM PrimeCell UART (PL011) Technical Reference Manual: register descriptions of `UARTCR`, `UARTFR`, `UARTIMSC`. Bit positions are quoted from the manual's register tables; the manual was not re-opened when this text was edited |
 | **[U]** | unverified: the probe that settles it is given |
 
 Facts only, no code taken over.
@@ -70,7 +71,7 @@ Lost: back-pressure. The radio is told "send" for the whole run; the host cannot
 | --- | --- |
 | Can `rclk` be set without a kernel rebuild? | Yes, only by a `clock-frequency` on the PL011 node (overlay, firmware or loader). Loader tunables, hints, sysctl do not reach a non-console PL011 |
 | Is flow control possible? | Hardware: no, in GENERIC. Radio's CTS held low by a GPIO: yes, without back-pressure |
-| What is the radio's practical ceiling? | 115200 safe; above that unmeasured; 1500000 is exact on a 48 MHz clock; the per-chip limit is in [chip.md](chip.md) section 3 step 13 |
+| What is the radio's practical ceiling? | 115200 safe; above that unmeasured; 1500000 is exact on a 48 MHz clock; whether 43430A0/A1 take more than 2000000 is **[U]** ([chip.md](chip.md) section 3 step 13) |
 | Can a loadable module set `rclk`? | Yes, but not needed: `sc_bas.rclk` is a field of the public softc, read by `uart_pl011_param` under `sc_hwmtx` at every call (`uart_dev_pl011.c:241-245,512-514`) **[F]**. The overlay already does it ([R], section 5a) and route B needs a `config.txt` change anyway, so a module adds nothing |
 | Can a loadable module add RTS/CTS? | No, not soundly (section 3b). FreeBSD report |
 
