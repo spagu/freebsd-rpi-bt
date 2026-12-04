@@ -4,7 +4,7 @@
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
 # tools/link-test.sh with stub commands (bt-stubs.sh): pairing with a
-# scratch hcsecd configuration, a run without pairing (-P), l2ping,
+# scratch hcsecd configuration and an sdpd, a run without pairing (-P), l2ping,
 # sdpcontrol, counters, stop/start under traffic, cleanup, INT and TERM
 # during an l2ping, failures, refusals, usage.
 #   sh tests/sh/test_bt_link.sh
@@ -43,6 +43,9 @@ expectIn "entry names the peer" "$W/hcsecd.conf.seen" "bdaddr	$PEER;"
 expectIn "default pin" "$W/hcsecd.conf.seen" 'pin	"0000";'
 expectIn "authentication enabled" "$L" "hccontrol -n ubt8hci write_authentication_enable 1"
 expectIn "hcsecd stopped at exit" "$L" "hcsecd: TERM"
+expectIn "sdpd started for the pairing" "$L" "sdpd -d"
+expectIn "sdpd key" "$OUT" "sdpServer=started"
+expectIn "sdpd stopped at exit" "$L" "sdpd: TERM"
 expectEq "traffic per cycle, one pairing ping, one run" "12" "$(count '^l2ping ')"
 expectEq "stack stopped again (it was down)" "service rpibt onestop" "$(tail -n 1 "$L")"
 expectEq "scratch directory removed" 0 "$(ls "$W/tmp" | wc -l | tr -d ' ')"
@@ -55,6 +58,7 @@ expectStatus "without pairing" 0 "$rc"
 expectNotIn "no pairing check" "$OUT" "check pairing"
 expectIn "closing line without pairing" "$OUT" "link-test: 8 of 8 checks ok"
 expectEq "no hcsecd started" 0 "$(count '^hcsecd')"
+expectEq "no sdpd started" 0 "$(count '^sdpd')"
 expectNotIn "authentication left alone" "$L" "write_authentication_enable"
 expectEq "traffic per cycle and one run" "11" "$(count '^l2ping ')"
 expectIn "counted run" "$L" "l2ping -a $PEER -c 1000"
@@ -70,6 +74,14 @@ expectIn "extra l2ping flags" "$L" "l2ping -a $PEER -c 3 -f"
 expectIn "node of -N" "$L" "hccontrol -n ubt5hci read_bd_addr"
 expectIn "-A shows the peer" "$OUT" "check l2ping: 3 of 3 ok"
 expectEq "stack running again (it was up)" yes "$([ -e "$W/up" ] && echo yes)"
+
+# An sdpd that already runs is used and left running.
+reset
+: > "$W/sdpd.running"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "sdpd already running" 0 "$rc"
+expectIn "running sdpd key" "$OUT" "sdpServer=running"
+expectEq "no second sdpd" 0 "$(count '^sdpd')"
 
 reset
 : > "$W/fail.service.onestart"
@@ -185,6 +197,7 @@ wait "$SPID"
 expectStatus "TERM during the pairing ping" 130 "$?"
 expectIn "pairing l2ping killed by the script" "$L" "l2ping: killed"
 expectIn "hcsecd stopped" "$L" "hcsecd: TERM"
+expectIn "sdpd stopped" "$L" "sdpd: TERM"
 expectEq "stack stopped again" "service rpibt onestop" "$(tail -n 1 "$L")"
 
 # HUP during the counted l2ping of a run without pairing (INT takes the same

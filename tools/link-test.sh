@@ -7,13 +7,15 @@
 #   link-test.sh -a peer [-c count] [-n cycles] [-N node] [-P] [-A]
 # peer is its BD address.  Order: start the stack, get_stat; pairing (hcsecd
 # on a configuration in a scratch directory, authentication enabled, one
-# l2ping); l2ping count packets; sdpcontrol browse; cycles times onestop and
-# onestart while an l2ping runs; ng_h4 counters dropsIn and dropsOut before
-# and after.  -P leaves the pairing out: no hcsecd, authentication not
-# enabled, no pairing check, and a running hcsecd is not refused.  The stack
-# is left running or stopped as it was found; hcsecd and l2ping started here
-# are stopped at exit, INT, TERM, HUP, also while an l2ping is being waited
-# for.  /etc is not touched.  Without -P refused when an hcsecd is already
+# l2ping, and an sdpd when none runs: a peer may drop the bond when its
+# service search after pairing gets no answer); l2ping count packets;
+# sdpcontrol browse; cycles times onestop and onestart while an l2ping runs;
+# ng_h4 counters dropsIn and dropsOut before and after.  -P leaves the
+# pairing out: no hcsecd, authentication not enabled, no sdpd, no pairing
+# check, and a running hcsecd is not refused.  The stack is left running or
+# stopped as it was found; hcsecd, sdpd and l2ping started here are stopped
+# at exit, INT, TERM, HUP, also while an l2ping is being waited for.  /etc
+# is not touched.  Without -P refused when an hcsecd is already
 # running.  Addresses are masked in the output unless -A.
 #
 # Environment: RPIBT_SERVICE rpibt, RPIBT_NODE ubt8 (-N overrides),
@@ -62,9 +64,11 @@ btNumber "$cycles" || btUsage "$usage"
 btInit || btRefuse "no work directory"
 btStackSave
 hcsecdPid=
+sdpdPid=
 pingPid=
 btOnExit 'btStopBg pingPid'
 btOnExit 'btStopBg hcsecdPid'
+btOnExit 'btStopBg sdpdPid'
 
 # pingCount file: replies of l2ping with result=0 in its output.
 pingCount() {
@@ -112,7 +116,16 @@ if dropsOf before; then st=1; else st=0; fi
 btCheck countersBefore "$st" 1 "get_stat failed or gave no Args line"
 
 # Pairing: hcsecd answers the PIN request of the peer from the scratch file.
+# sdpd answers the service search the peer makes after pairing; without an
+# answer an Android phone drops the bond (docs/testing.md).
 if [ "$pair" = 1 ]; then
+	if pgrep -x sdpd > /dev/null 2>&1; then
+		btKey sdpServer running
+	else
+		sdpd -d > "$btWork/sdpd.out" 2>&1 &
+		sdpdPid=$!
+		btKey sdpServer started
+	fi
 	conf=$btWork/hcsecd.conf
 	cat > "$conf" << EOF
 device {

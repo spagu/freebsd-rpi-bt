@@ -14,7 +14,7 @@
 #   rate.dd.<k>       bytes/sec the k-th dd call reports (default 52428800)
 #   hang.<c>          the next call writes its pid to hang.pid and sleeps 30 s
 #                     (once); TERM ends it at once and logs "<c>: killed"
-# Other files: up (the stack runs), hcsecd.running (pgrep finds one),
+# Other files: up (the stack runs), <name>.running (pgrep -x <name> finds one),
 # sysctl.<name> (value), sysctl.ro (writes fail), noassoc (ifconfig says not
 # associated).  With SHCOVER_DIR set the script under test runs under bash
 # -x and its trace goes to that directory (tests/shcover.sh reads it).
@@ -156,8 +156,13 @@ trap 'echo "hcsecd: TERM" >> "$L"; exit 0' TERM
 while :; do "$REALSLEEP" 0.1; done
 BODY
 
+mkStub sdpd << 'BODY'
+trap 'echo "sdpd: TERM" >> "$L"; exit 0' TERM
+while :; do "$REALSLEEP" 0.1; done
+BODY
+
 mkStub pgrep << 'BODY'
-[ -e "$W/hcsecd.running" ]
+[ -e "$W/$2.running" ]
 BODY
 
 mkStub sysctl << 'BODY'
@@ -202,7 +207,7 @@ reset() {
 	    RPIBT_FIRMWARE_DIR RPIBT_FIRMWARE_FILE RPIBT_BDADDR RPIBT_ALLOW_CONSOLE RPIBT_SERVICE \
 	    RPIBT_NODE RPIBT_L2PING_FLAGS RPIBT_PIN RPIBT_BTC_SYSCTL RPIBT_NC_FLAGS
 	rm -f "$W"/fail.* "$W"/failonce.* "$W"/out.* "$W"/rc.* "$W"/n.* "$W"/up \
-	    "$W"/hcsecd.* "$W"/sysctl.* "$W"/noassoc "$W"/hang.* "$W"/rate.* "$W"/ddcount
+	    "$W"/hcsecd.* "$W"/sdpd.* "$W"/sysctl.* "$W"/noassoc "$W"/hang.* "$W"/rate.* "$W"/ddcount
 	: > "$L"
 }
 
