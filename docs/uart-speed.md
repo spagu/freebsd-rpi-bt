@@ -9,9 +9,8 @@ The radio starts at 115200 bit/s ([chip.md](chip.md) section 3) and takes its pa
 | **[F]** | FreeBSD 15.1-RELEASE-p7 sources (`sys/`, `stand/`, `lib/`), file and line, paths relative to the tree root |
 | **[R]** | read on the Zero 2 W (booted device tree dump `zero2w-device-tree.txt` of the Wi-Fi driver's repository, line given; the same dump as in [hardware.md](hardware.md)) |
 | **[P]** | Raspberry Pi documentation: legacy `config.txt` page, `config.txt` boot options, the device tree section of the configuration page; the firmware's mailbox property interface page (power and clock ids, state bits) |
-| **[D]** | Broadcom *BCM2835 ARM Peripherals*, section 13 (UART, the PL011 of BCM2835/2836/2837), register or subsection given |
+| **[D]** | Broadcom *BCM2835 ARM Peripherals*, section 13 (UART, the PL011 of BCM2835/2836/2837), register or subsection given. Every bit position in `driver/pl011regs.h` (FR, LCRH, CR, IMSC) was checked against the register tables of this manual; those FreeBSD also names agree with `sys/dev/uart/uart_dev_pl011.c:73-119` **[F]** |
 | **[C]** | compiled only: built on the Zero 2 W with `-Werror` against its `/usr/src/sys`, never loaded |
-| **[T]** | ARM PrimeCell UART (PL011) Technical Reference Manual: register descriptions of `UARTCR`, `UARTFR`, `UARTIMSC`. Bit positions are quoted from the manual's register tables; the manual was not re-opened when this text was edited |
 | **[U]** | unverified: the probe that settles it is given |
 
 Facts only, no code taken over.
@@ -117,7 +116,7 @@ A probe for rows 1, 5 and 6, without `/dev/mem` (section 3b): `driver/rpibtuart.
 | `hw.rpibtuart.fw` | firmware answers for UART0: power state (`on`, `missing`), clock state, clock rate; `error N` where the mailbox call failed |
 | `hw.rpibtuart.poweron` | write 1: ask the firmware to power UART0 on (with wait); reads 0. The only write the module can do |
 
-Build: `cd driver/rpibtuart && make` on the board. State: host-tested against a kernel shim (every line), compiled **[C]**, never loaded. The steps are in [testing.md](testing.md) section 2d.
+Build: `make module-uart` on the board; manual page [rpibtuart(4)](../man/rpibtuart.4). State: host-tested against a kernel shim (every line), compiled **[C]**, never loaded. The steps are in [testing.md](testing.md) section 2d.
 
 ## 6. Unverified items and their probes
 

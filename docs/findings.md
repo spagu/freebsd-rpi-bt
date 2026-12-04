@@ -1,6 +1,6 @@
 # Findings: kernel and userland interfaces for a UART-attached HCI node
 
-This document records what the FreeBSD 15.1 sources offer to a project that wants to attach the on-board Bluetooth radio, a UART with H4 framing, to the netgraph Bluetooth stack from a loadable module on a stock GENERIC kernel. It was read on 2026-12-03. Items marked **[R]** were settled the same day by read-only commands on the Pi Zero 2 W (FreeBSD 15.1-RELEASE-p7, GENERIC); nothing else here ran on a board.
+This document records what the FreeBSD 15.1 sources offer to a project that wants to attach the on-board Bluetooth radio, a UART with H4 framing, to the netgraph Bluetooth stack from a loadable module on a stock GENERIC kernel. Items marked **[R]** were settled by read-only commands on the Pi Zero 2 W (FreeBSD 15.1-RELEASE-p7, GENERIC); nothing else here ran on a board.
 
 ## Sources and marks
 
@@ -8,7 +8,7 @@ This document records what the FreeBSD 15.1 sources offer to a project that want
 | --- | --- |
 | **[F]** | FreeBSD 15.1-RELEASE-p7 sources (sparse checkout of `freebsd/freebsd-src`, revision strings `15.1` / `RELEASE-p7` in `sys/conf/newvers.sh:53-54`); file and line given, paths relative to the tree root |
 | **[H]** | `freebsd/freebsd-src` history: parents of `79a100e28e3c814773bb4c1826cfa25fbe31140e` (ng_h4 removal, parent `6a460811b331`) and `66d6299848c39c35327a7ea19d7cd6b03283784c` (hcseriald removal, parent `4fa690be2cfc`), raw files read from GitHub; for interface facts only |
-| **[R]** | read on a board (the Pi Zero 2 W, 2026-12-03), command named |
+| **[R]** | read on a board (the Pi Zero 2 W), command named |
 | **[U]** | unverified: the probe that would settle it is given |
 
 Facts only, no code taken over. Line numbers are those of the files as read.

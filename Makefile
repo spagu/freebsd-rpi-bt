@@ -16,7 +16,7 @@ FWDIR=		${DESTDIR}${PREFIX}/share/rpibt/firmware
 TESTDIR=	${DESTDIR}${PREFIX}/share/rpibt
 TESTTOOLS=	bt-test-lib.sh radio-test-lib.sh radio-test.sh fw-test.sh stack-test.sh \
 		link-test.sh le-test.sh coex-test.sh
-MAN4=		ng_h4.4 rpi5bt.4 rpibtaux.4 rpibtmu.4
+MAN4=		ng_h4.4 rpi5bt.4 rpibtaux.4 rpibtmu.4 rpibtuart.4
 MAN8=		rpibt.8 rpibtatt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 
 help:
@@ -25,6 +25,8 @@ help:
 	@echo "make module-pi5 build driver/rpi5bt/rpi5bt.ko, Pi 5 UART and BT_ON (FreeBSD arm64)"
 	@echo "make module-mu  build driver/rpibtmu/rpibtmu.ko, uart_mu with patches/uart_dev_mu.diff"
 	@echo "                (FreeBSD, test of the patch on GENERIC; not installed)"
+	@echo "make module-uart build driver/rpibtuart/rpibtuart.ko, PL011 register and firmware"
+	@echo "                power probe (FreeBSD, diagnostic; not installed)"
 	@echo "make tools      build rpibtprobe, rpibtfw, rpibtpower, rpibtattach,"
 	@echo "                rpibtatt (FreeBSD)"
 	@echo "make firmware   fetch and verify the patch files into firmware/"
@@ -55,6 +57,9 @@ module-pi5:
 
 module-mu:
 	cd driver/rpibtmu && ${MAKE}
+
+module-uart:
+	cd driver/rpibtuart && ${MAKE}
 
 install-pi5: module-pi5
 	${INSTALL} -d ${DESTDIR}${MODDIR}
@@ -137,6 +142,7 @@ clean:
 	-cd driver/rpi5bt && ${MAKE} clean
 	-cd driver/rpibtaux && ${MAKE} clean
 	-cd driver/rpibtmu && ${MAKE} clean
+	-cd driver/rpibtuart && ${MAKE} clean
 	-cd tools && ${MAKE} clean
 
-.PHONY: help module module-pi5 module-mu install-pi5 uninstall-pi5 tools firmware install install-man uninstall uninstall-man load unload status test coverage clean
+.PHONY: help module module-pi5 module-mu module-uart install-pi5 uninstall-pi5 tools firmware install install-man uninstall uninstall-man load unload status test coverage clean

@@ -119,7 +119,7 @@ Not run: `rpibtprobe`, `rpibtfw`, `rpibtattach`, `rc.d/rpibt`. With `disable-bt`
 Settles U12 and U13 of [uart-speed.md](uart-speed.md) section 6 with the diagnostic module `rpibtuart` (section 5c there). Needs the owner's consent for the `config.txt` change and for loading a module. Built on the Zero 2 W with `-Werror` against its `/usr/src/sys`; never loaded.
 
 1. Route B with the clock overlay, as in section 2a: `cp /boot/msdos/config.txt.rpibt-pl011 /boot/msdos/config.txt` (stock copy in `config.txt.rpibt-bak`), reboot. Check `sysctl kern.console` names `ttyu1` and `dev.uart.0.rclk` is 48000000.
-2. Build and load: `cd driver/rpibtuart && make && kldload ./rpibtuart.ko`.
+2. Build and load: `make module-uart && kldload driver/rpibtuart/rpibtuart.ko` ([rpibtuart(4)](../man/rpibtuart.4)).
 3. Before any open: `sysctl hw.rpibtuart.regs hw.rpibtuart.fw`. Note `fw.power`, `ibrd`, `cr`.
 4. Radio on and one exchange: `rpibtpower -f /dev/gpioc0 -p 42 -R /dev/gpioc0 -r 31 cycle`, then `rpibtprobe -d /dev/cuau0` (expected to time out as before).
 5. Right after, twice one second apart: `sysctl hw.rpibtuart.regs`. Reading: `ibrd=26 fbrd=2` and `uarten=1 txe=1` confirm FreeBSD's settings (rows 1 and 2 of section 5b); `txfe=0` in both reads with `txpend` means bytes are stuck in the FIFO; `txfe=1` means they left it.

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **`rpibtuart(4)` manual page and `make module-uart`** for the PL011 diagnostic module (built, never loaded). `make clean` cleans it too; `make install-man` installs the page, the module stays uninstalled.
+
+### Changed
+- **Facts checked again in the docs.** The HCI header, command, Command Complete and reply sizes in `docs/chip.md` agree with FreeBSD's `ng_hci.h` (file and line now given); ISO still rests on the specification alone. Every PL011 bit position in `driver/pl011regs.h` agrees with the register tables of the BCM2835 ARM Peripherals manual, so `docs/uart-speed.md` drops its unused PL011 TRM source mark. Dates removed from `docs/plan.md`, `docs/findings.md` and `docs/hardware.md`.
+
+### Added
 - **Hardware flow control on the mini UART route, as a test in `rpibtmu(4)`** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2k). New test switches `hw.rpibtmu.flow` (bits 2 to 7 of `AUX_MU_CNTL_REG`, applied at the next open) and `hw.rpibtmu.txempty` (the withdrawn `LSR_TXEMPTY` change, at run time); both default to off. With pins 30 and 31 in alt5 only 0xcc works, both lines asserted low; 0x0c, 0x4c and 0x8c get no answer to Reset. Under 0xcc: patch load 3262 ms, `l2ping` 20 of 20 in three runs.
 
 ### Found

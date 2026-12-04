@@ -38,12 +38,10 @@ Status: held, not held, or still open, with the reason.
 | PL011 probe | `driver/rpibtuart.c`, `driver/pl011regs.c`, module `rpibtuart` (built in `driver/rpibtuart/`) | diagnostic only: PL011 registers read under the uart(4) lock and the firmware's power and clock state of UART0, as sysctls under `hw.rpibtuart`; one write, `poweron`. Not installed by `make install` |
 | attach | `tools/rpibtattach`, `tools/rpibtlink.c` | opens the tty, builds the graph, keeps the tty open for the life of the link |
 | start-up | `rc.d/rpibt` | power, patch, attach, stack, in that order, from `rc.conf(5)` |
-| manual pages | `man/` | `ng_h4(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
+| manual pages | `man/` | `ng_h4(4)`, `rpibtaux(4)`, `rpibtmu(4)`, `rpibtuart(4)`, `rpi5bt(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)`, `rpibtatt(8)` |
 | tests | `tests/` | host tests, stub tests, shell tests ([testing.md](testing.md)) |
 
 ## Decisions
-
-All taken on 2026-12-03.
 
 - **Route.** A program opens the tty, hands it to `ng_tty(4)`, and a new node `ng_h4` frames the bytes for `ng_hci(4)`. The alternative, a device tree driver for the `bluetooth` node, cannot be a loadable module on GENERIC: nothing enumerates children of the UART node ([findings.md](findings.md)).
 - **Names.** Module `ng_h4`; node type `h4`; hooks `tty` and `hook`; programs `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`; rc script `rpibt` with `rpibt_*` variables.

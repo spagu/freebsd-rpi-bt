@@ -85,13 +85,13 @@ A monorepo.
 
 | Directory | Contents |
 | --- | --- |
-| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer; `rpibtmu`, the mini UART driver with `patches/uart_dev_mu.diff` for testing that patch on GENERIC, with test switches for hardware flow control ([rpibtmu(4)](man/rpibtmu.4)) |
+| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer; `rpibtmu`, the mini UART driver with `patches/uart_dev_mu.diff` for testing that patch on GENERIC, with test switches for hardware flow control ([rpibtmu(4)](man/rpibtmu.4)); `rpibtuart`, a read-only probe of the PL011 and its firmware power state ([rpibtuart(4)](man/rpibtuart.4)) |
 | `lib/` | HCI, tty, patch loader code shared by the programs |
 | `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list`, `radio-test.sh` (on-board test, [docs/testing.md](docs/testing.md)) |
 | `rc.d/` | `rpibt`, the start script |
 | `firmware/` | the radios' patch files and their licence |
 | `tests/` | host tests, stub tests, shell tests |
-| `man/` | `ng_h4(4)`, `rpibtaux(4)`, `rpibtmu(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)` |
+| `man/` | `ng_h4(4)`, `rpibtaux(4)`, `rpibtmu(4)`, `rpibtuart(4)`, `rpi5bt(4)`, `rpibt(8)`, `rpibtpower(8)`, `rpibtprobe(8)`, `rpibtfw(8)`, `rpibtattach(8)`, `rpibtatt(8)` |
 | `docs/` | background, findings, chip, hardware, uart-speed, plan, testing, coexistence |
 | `dts/` | `rpibt-uart-clock.dtso`, overlay giving the PL011 a baud clock; `rpibt-miniuart.dtso`, radio on the mini UART ([docs/testing.md](docs/testing.md) section 2e) |
 

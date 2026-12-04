@@ -1,0 +1,121 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 4, 2026
+.Dt RPIBTUART 4
+.Os
+.Sh NAME
+.Nm rpibtuart
+.Nd read-only probe of the PL011 that carries the Bluetooth radio
+.Sh SYNOPSIS
+Built from the top of the repository:
+.Bd -literal -offset indent
+make module-uart
+kldload driver/rpibtuart/rpibtuart.ko
+sysctl hw.rpibtuart.regs hw.rpibtuart.fw
+.Ed
+.Sh DESCRIPTION
+The
+.Nm
+module reads the registers of a PL011 that
+.Xr uart 4
+already drives, and asks the firmware about the power and clock of UART0.
+It attaches to no device and changes nothing, except when
+.Va hw.rpibtuart.poweron
+is written.
+It is a diagnostic aid for the PL011 route to the radio, not a driver to
+keep loaded.
+.Pp
+The registers come from the kernel because
+.Pa /dev/mem
+on arm64 maps device registers as normal memory, so a read from user space
+cannot be trusted.
+The module takes
+.Xr uart 4
+unit
+.Va hw.rpibtuart.unit ,
+refuses anything that is not an attached
+.Li pl011
+with 4-byte registers, and reads CR, LCR_H, IBRD, FBRD, FR, IFLS, IMSC and
+RIS through the driver's own bus space handle under its hardware lock.
+DR is never read, so no received byte is lost.
+.Sh SYSCTL VARIABLES
+.Bl -tag -width "hw.rpibtuart.poweron"
+.It Va hw.rpibtuart.unit
+The
+.Xr uart 4
+unit to read.
+Default 0.
+.It Va hw.rpibtuart.regs
+Read only.
+The registers as
+.Ql key=value
+lines: the bits of CR, LCR_H and FR by name,
+.Va ibrd ,
+.Va fbrd ,
+the driver's
+.Va rclk
+and the baud rate they give, then a line
+.Ql findings=
+with the names of what stands out, or
+.Ql none :
+.Bl -tag -width "disabled" -compact
+.It Li norclk
+the driver has no baud clock, so it never writes a divisor
+.It Li disabled
+UARTEN clear
+.It Li notx , norx
+TXE or RXE clear
+.It Li nodiv
+IBRD is 0
+.It Li loopback
+LBE set: transmitted bits do not reach the pin
+.It Li break
+BRK set: the TX line is held low
+.It Li ctshold
+CTSEn set while nUARTCTS is high: transmission waits
+.It Li txpend
+the transmit FIFO is not empty
+.It Li rtsoff
+nUARTRTS high with RTSEn clear: the radio is told not to send
+.El
+Fails with
+.Er ENXIO
+when the unit is missing or not attached, and with
+.Er ENODEV
+when it is not a PL011.
+.It Va hw.rpibtuart.fw
+Read only.
+The firmware's answers for UART0 over the mailbox property interface:
+power state, clock state and clock rate, or
+.Ql error N
+for a call that failed.
+.It Va hw.rpibtuart.poweron
+Write 1 to ask the firmware to power UART0 on and wait for it.
+Any other value is refused with
+.Er EINVAL .
+Reads 0.
+The only write the module makes.
+.El
+.Sh FILES
+.Bl -tag -width "driver/rpibtuart/rpibtuart.ko" -compact
+.It Pa driver/rpibtuart/rpibtuart.ko
+the module, not installed by
+.Ql make install
+.It Pa driver/pl011regs.c
+the register decoder, also built into the host tests
+.El
+.Sh SEE ALSO
+.Xr rpibtaux 4 ,
+.Xr rpibtmu 4 ,
+.Xr uart 4 ,
+.Xr rpibt 8
+.Sh CAVEATS
+Built with
+.Fl Werror
+on a Raspberry Pi Zero 2 W with
+.Fx 15.1-RELEASE-p7
+GENERIC; never loaded.
+The decoder has host tests; the kernel part runs in the host tests only
+against a shim.

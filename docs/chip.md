@@ -9,7 +9,7 @@ What the Bluetooth radio of the Pi Zero 2 W (Wi-Fi chip 43430/43436 family, patc
 | **[S]** | Bluetooth Core Specification v5.4 (HTML edition), Volume 4 (HCI transport layers) Part A "UART Transport Layer", sections 1 to 4 read. Volume 4 Part E / Volume 2 Part E (HCI packet formats and commands) was **not** re-read; claims that rest on those parts are marked "[S, not re-read]" and are the long-standing layouts |
 | **[Z]** | BlueZ `master`, `tools/hciattach_bcm43xx.c` (last commit ae29fcb) and the table row `bcm43xx` in `tools/hciattach.c` |
 | **[P]** | Raspberry Pi: `RPi-Distro/pi-bluetooth` `usr/bin/btuart`, `usr/bin/bthelper` (6d8eeb2); `RPi-Distro/bluez-firmware` branch `pios/trixie` (924fde7), the four patch files, parsed by this project (hex dump). Device tree facts of the boards are in [hardware.md](hardware.md) |
-| **[F]** | FreeBSD `bb03631` (15.1 branch checkout used by the project): `share/man/man9/firmware.9` |
+| **[F]** | FreeBSD `bb03631` (15.1 branch checkout used by the project): `share/man/man9/firmware.9`; `sys/netgraph/bluetooth/include/ng_hci.h` for the HCI packet and reply layouts |
 | **[R]** | measured on the Zero 2 W: radio on the mini UART at 115200 bit/s, pin 31 (RTS) held low, the byte trace of `rpibtfw -v` and ten cycles of `tools/fw-test.sh` ([testing.md](testing.md) section 2f). Says nothing about the Pi 4 and Pi 5 radio |
 | **[U]** | unverified: to be checked on the chip, with the probe given |
 
@@ -29,7 +29,7 @@ One indicator byte, then the packet **[S]** Part A §2 Table 2.1:
 | 0x04 | HCI Event |
 | 0x05 | HCI ISO Data |
 
-Packet headers (all multi-byte fields little-endian) **[S, not re-read]**:
+Packet headers (all multi-byte fields little-endian) **[S, not re-read]**; command, ACL, SCO and event agree with FreeBSD's structures (`ng_hci.h:409-442`: header fields, and payload limits 0xff, 0xffff, 0xff, 0xff; handle, PB and BC bits `:390-392`) **[F]**. The ISO row has no counterpart in `ng_hci.h` and rests on the spec alone:
 
 | Type | Header after the indicator | Length field | Header size | Max payload |
 | --- | --- | --- | --- | --- |
@@ -49,9 +49,9 @@ Section numbers of the packet formats (Vol 4 Part E §5.4.x) are from memory **[
 
 ## 2. HCI basics
 
-**Command packet** **[S, not re-read]**: `01 | opcode LE16 | plen | params`. Opcode = OGF << 10 | OCF; OGF 0x3F is vendor-specific. 0xFC2E = OGF 0x3F, OCF 0x02E, sent as bytes `2E FC`.
+**Command packet** **[S, not re-read]**, **[F]** `ng_hci.h:381-383,409-415`: `01 | opcode LE16 | plen | params`. Opcode = OGF << 10 | OCF; OGF 0x3F is vendor-specific. 0xFC2E = OGF 0x3F, OCF 0x02E, sent as bytes `2E FC`.
 
-**Command Complete** (event 0x0E) **[S, not re-read]**: `04 0E len | Num_HCI_Command_Packets | opcode LE16 | return params`; the first return byte is the status (0 = success). `len` = 3 + length of return params. **Command Status** (event 0x0F): `04 0F 04 | status | Num_HCI_Command_Packets | opcode LE16`. The vendor commands below all answer with Command Complete; BlueZ reads its status at byte 6 of the event (`04 0E 04 01 op op st`) **[Z]**.
+**Command Complete** (event 0x0E) **[S, not re-read]**, **[F]** `ng_hci.h:1970-1982` (Command Complete and Command Status): `04 0E len | Num_HCI_Command_Packets | opcode LE16 | return params`; the first return byte is the status (0 = success). `len` = 3 + length of return params. **Command Status** (event 0x0F): `04 0F 04 | status | Num_HCI_Command_Packets | opcode LE16`. The vendor commands below all answer with Command Complete; BlueZ reads its status at byte 6 of the event (`04 0E 04 01 op op st`) **[Z]**.
 
 | Command | Opcode | Sent bytes | Reply (Command Complete) |
 | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ Section numbers of the packet formats (Vol 4 Part E §5.4.x) are from memory **[
 | Read_BD_ADDR | 0x1009 | `01 09 10 00` | `04 0E 0A 01 09 10 00 a0 a1 a2 a3 a4 a5`: status, then the address least significant byte first |
 | Read_Local_Name | 0x0C14 | `01 14 0C 00` | `04 0E FC 01 14 0C 00 <248 bytes>`: status, then the name, NUL padded |
 
-Reply sizes: version 9 bytes, name 249 bytes (status plus 248), address 7 bytes (status plus 6) **[S, not re-read]**.
+Reply sizes: version 9 bytes, name 249 bytes (status plus 248), address 7 bytes (status plus 6) **[S, not re-read]**; the same in FreeBSD's reply structures (`ng_hci.h:1109-1112,1462-1470,1499-1502`; name size `:82`, address size `:74`) **[F]**, and the radio answers `read_bd_addr` and `read_local_version_information`, and gives back names of 1 to 100 characters as set, behind `ng_h4` ([testing.md](testing.md) sections 2g and 2j) **[R]**.
 
 ## 3. Bring-up order
 
