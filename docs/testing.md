@@ -178,8 +178,22 @@ Opening `/dev/cuau1` turns the receiver on (`uart_mu_param`, `uart_dev_mu.c:201`
 | N1 | `shutdown -r now`, six times, the loader left to count down | the loader lists `/boot/modules/rpibtaux.ko` under "Loading configured modules...", the boot reaches `login:`, `rpibtaux: verdict=enable+quiet mode=2`, `uart1` attached, the PL011 the console | 6 of 6 (five counted, one more to leave the board in this state); the same `rpibtaux` line as in B4 each time; `kern.console` `ttyu0`; Wi-Fi associated 6 of 6; about 35 s from the kernel start to an ssh login |
 | N2 | after each boot, without starting anything by hand: `service rpibt status`, `hccontrol -n ubt8hci read_bd_addr`, `read_local_version_information` | `rc.d/rpibt` has started the radio at boot | 6 of 6: `rpibt is running (node ubt8)`, the address read, HCI revision 0x1fc, LMP sub-version 0x2209 |
 | N3 | `/var/log/messages` around each shutdown | a `rpibtaux: quiet cntl=0x3/0x2` line from the stop | 5 of 5 shutdowns that had the module loaded. The shutdown out of the stock configuration (module not loaded yet, `rpibt_rx_quiet="YES"` already written) warned "receiver not quieted, radio left powered", as [rpibt(8)](../man/rpibt.8) says it does |
-| N4 | `vmstat -i \| grep uart1` twice 10 s apart: stack running, after `service rpibt stop`, after `start` | no rise while nothing is sent | rise 0 in each of the three. One stop and start, patch load included, adds about 418 thousand `uart1` interrupts; not looked into |
+| N4 | `vmstat -i \| grep uart1` twice 10 s apart: stack running, after `service rpibt stop`, after `start` | no rise while nothing is sent | rise 0 in each of the three. One stop and start, patch load included, adds about 418 thousand `uart1` interrupts: the transmit path of `uart_mu`, see below |
 | N5 | way back: stop the next boot at the `OK` prompt, `set hint.uart.1.disabled=1`, `boot` | boots without `uart1`; `rpibt` does not start; the files can be restored | 1 of 1: `login:` reached, no `uart1` line, only `/dev/cuau0`, `rpibt is not running`, Wi-Fi associated. The normal boot after it is the sixth of N1 |
+
+**Where the `uart1` interrupts come from.** Stack running, radio patched, 115200 bit/s. Bytes from `ngctl msg ubt8: get_stat` (H4 indicator included), interrupts from `vmstat -i`, then the same loops once more under `dtrace` (`fbt` on `uart_mu_bus_ipend` return value, `uart_mu_bus_transmit`, `uart_mu_bus_receive`, `uart_intr`; `dtraceall` loaded for the run and unloaded after it) **[R]**:
+
+| Load | Sent, bytes | Received, bytes | `uart1` interrupts | Under `dtrace`: `transmit`, `receive`, `ipend` = 0 |
+| --- | --- | --- | --- | --- |
+| nothing, 10 s | 0 | 0 | 0 | not run |
+| 100 × `hccontrol read_bd_addr` | 400 (4 each) | 1300 (13 each) | 11423 | 100, 1300, 2897 |
+| 20 × `hccontrol change_local_name` with 248 characters | 5040 (252 each) | 140 (7 each) | 68794 | 640, 140, 12139 |
+
+Under `dtrace` every `uart_intr` call ends with one `ipend` of 0, and the counts of `uart_intr` and of `vmstat -i` agree. Each received byte takes one interrupt and one `receive` call. Each `transmit` call (up to 8 bytes, the FIFO size `uart_mu_bus_probe` sets) is followed by one `ipend` returning `SER_INT_TXIDLE`. Everything else is an interrupt with nothing to do: about 100 for each transmit batch of 4 bytes and about 106 for each batch of 8 bytes (without `dtrace`; 15 and 18 with it, since the probes slow each pass). The count per batch does not grow with the batch, so the empty interrupts fill a fixed time after each batch, not one byte time each.
+
+The source says which time **[F]**: `uart_mu_bus_ipend` reads `AUX_MU_IIR_REG`; on the transmit cause it reports `SER_INT_TXIDLE` and turns the transmit interrupt off only when `AUX_MU_LSR_REG` has `LSR_TXIDLE` (bit 6: FIFO empty and the shifter idle), and otherwise returns 0 with the interrupt left on (`uart_dev_mu.c:386-395`). `uart_intr` returns on the first `ipend` of 0 (`uart_core.c:433`), and the level interrupt is taken again at once. Between the FIFO running empty (`LSR_TXEMPTY`, bit 5) and the last stop bit, one frame time (10 bits, 87 µs at 115200), the handler runs about 100 times, under 1 µs a pass (derived). `uart_dev_ns8250.c:820-821` reports `SER_INT_TXIDLE` on the transmit cause without waiting for the shifter.
+
+Reading: a cost of `uart_mu`, not of this project and not an error. No byte is lost and the H4 counters show no error; the CPU spends one frame time in the handler per 8 bytes sent, about one eighth of a core while the radio is sent data at 115200 (derived). A patch load sends about 30 KB in about 3800 batches, so about 400 thousand empty interrupts, which agrees with the 413 to 419 thousand per start measured in N4, 2f and 2g (derived). The cost per byte falls with the speed, since the frame time shrinks. The change of the test from `LSR_TXIDLE` to `LSR_TXEMPTY` is part 3 of [patches/uart_dev_mu.diff](../patches/uart_dev_mu.diff); not built or run **[U]**.
 
 **State left on the board:** the permanent route above. To undo it: `cp /boot/loader.conf.pre-miniuart-perm /boot/loader.conf`, `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`, `rm /etc/rc.conf.d/rpibt`, `shutdown -r now`; restore `config.txt` first or together with `loader.conf`, never `loader.conf` alone. If a boot stops, N5 gets in.
 
@@ -207,7 +221,7 @@ What the trace and the probes around it add ([chip.md](chip.md) section 10 has t
 - `rpibtfw` sent no Write_BD_ADDR: the address after the patch is the radio's own. `-S auto` looked up the serial and had nothing to do with it. "Address set" in the B9 text of 2e reads the same line of `rpibtfw`, so it was this address then too.
 - After 10 s with nothing sent, pin 31 still low, the radio answered `rpibtprobe`, 1 of 1.
 - The `-q` keys the scripts read are the ones the programs print against the real radio. `rpibtprobe -q`: `reset`, `hciVersion`, `hciRevision`, `lmpVersion`, `lmpSubversion`, `company`, `patch`, `address`, `addressDefault`, `name`. `rpibtfw -q`: `result`, `lmpSubversionBefore`, `hciRevisionBefore`, `lmpSubversionAfter`, `hciRevisionAfter`, `recordsSent`, `address`, `timeMs`.
-- The `uart1` interrupt count rose by 4134647 over the ten cycles, about 413 thousand a cycle, and by 0 in 10 s once the stack ran again. Not looked into.
+- The `uart1` interrupt count rose by 4134647 over the ten cycles, about 413 thousand a cycle, and by 0 in 10 s once the stack ran again. The cause is the transmit path of `uart_mu` (2e, "Where the `uart1` interrupts come from").
 
 After the run: `rpibt is running (node ubt8)`, `hccontrol -n ubt8hci read_bd_addr` answers, HCI revision 0x1fc, Wi-Fi associated.
 
@@ -232,7 +246,7 @@ Eleven starts per run, 22 in all, each ending with a controller that answers `re
 
 **What `ngctl` prints.** The `get_stat` reply on the board leaves out every counter that is zero: `Args: { bytesRecv=144 pcktsRecv=14 bytesSent=303 pcktsSent=11 }`, and after `reset_stat` only `Args: {}`. The scripts expected all eleven names. In run 1 `stack-test.sh` printed empty `DropsIn` and `DropsOut` keys, `link-test.sh` would have failed its counter checks on a clean link, and `radio-test.sh` would have failed every `attach` cycle as `counters-parse`. Now one reader in `tools/bt-test-lib.sh` takes an absent counter as 0 and needs only the `Args:` line; run 2 shows `beforeDropsIn=0 beforeDropsOut=0`.
 
-The `uart1` interrupt count rose by 4612494 over the eleven starts of run 2, about 419 thousand per start, the same rate as in 2e and 2f. Not looked into.
+The `uart1` interrupt count rose by 4612494 over the eleven starts of run 2, about 419 thousand per start, the same rate as in 2e and 2f; the cause is in 2e, "Where the `uart1` interrupts come from".
 
 After the runs: `rpibt is running (node ubt8)`, no new kernel messages besides the `rpibtaux: quiet` lines, Wi-Fi associated.
 
