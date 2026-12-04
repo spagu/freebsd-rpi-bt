@@ -85,7 +85,7 @@ A monorepo.
 
 | Directory | Contents |
 | --- | --- |
-| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer; `rpibtmu`, the mini UART driver with `patches/uart_dev_mu.diff` for testing that patch on GENERIC ([rpibtmu(4)](man/rpibtmu.4)) |
+| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer; `rpibtmu`, the mini UART driver with `patches/uart_dev_mu.diff` for testing that patch on GENERIC, with test switches for hardware flow control ([rpibtmu(4)](man/rpibtmu.4)) |
 | `lib/` | HCI, tty, patch loader code shared by the programs |
 | `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list`, `radio-test.sh` (on-board test, [docs/testing.md](docs/testing.md)) |
 | `rc.d/` | `rpibt`, the start script |

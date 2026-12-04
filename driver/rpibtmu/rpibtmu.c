@@ -47,11 +47,62 @@
  * the tty is named after the unit ("u%r", uart_tty.c:438), so unit 0 of
  * this devclass would ask for ttyu0, the console's name.  With unit 1 the
  * device is /dev/cuau1, as the built-in uart1 was.
+ *
+ * Test only: hw.rpibtmu.flow holds bits 2-7 of AUX_MU_CNTL_REG (receive
+ * auto flow on RTS, transmit auto flow on CTS, RTS level, RTS and CTS
+ * assert levels; BCM2835 ARM Peripherals 2.2.2).  The Makefile ORs it
+ * into the two writes that turn the UART back on (uart_mu_param() and
+ * uart_mu_bus_ungrab()), so a value takes effect at the next open or
+ * speed change.  0, the default, leaves the driver as the patch has it.
+ * Pins 30 and 31 must be muxed to alt5 by hand for the bits to reach
+ * the radio.
+ *
+ * Test only: hw.rpibtmu.txempty set to 1 makes uart_mu_bus_ipend() report
+ * the transmitter idle on LSR_TXEMPTY (FIFO has room) instead of
+ * LSR_TXIDLE (FIFO and shift register empty): the change withdrawn from
+ * the patch, brought back to run it under flow control.  It is read at
+ * every interrupt, so it takes effect at once.
  */
+
+#include <sys/param.h>
+#include <sys/kernel.h>
+#include <sys/sysctl.h>
+
+#define	RPIBTMU_FLOW_MASK	0xfcU
+
+static u_int rpibtmuFlow;
+static int rpibtmuTxEmpty;
+
+/* LSR bit uart_mu_bus_ipend() waits for; LSR_* come from the file below. */
+#define	rpibtmuTxIdle	(rpibtmuTxEmpty ? LSR_TXEMPTY : LSR_TXIDLE)
 
 #include "uart_dev_mu_patched.c"
 
 #include <sys/module.h>
+
+static int
+rpibtmuFlowSysctl(SYSCTL_HANDLER_ARGS)
+{
+	u_int val;
+	int err;
+
+	val = rpibtmuFlow;
+	err = sysctl_handle_int(oidp, &val, 0, req);
+	if (err != 0 || req->newptr == NULL)
+		return (err);
+	if ((val & ~RPIBTMU_FLOW_MASK) != 0)
+		return (EINVAL);
+	rpibtmuFlow = val;
+	return (0);
+}
+
+static SYSCTL_NODE(_hw, OID_AUTO, rpibtmu, CTLFLAG_RW | CTLFLAG_MPSAFE, 0,
+    "rpibtmu test driver");
+SYSCTL_PROC(_hw_rpibtmu, OID_AUTO, flow,
+    CTLTYPE_UINT | CTLFLAG_RW | CTLFLAG_MPSAFE, NULL, 0, rpibtmuFlowSysctl,
+    "IU", "AUX_MU_CNTL bits 2-7 ORed in at the next open (test only)");
+SYSCTL_INT(_hw_rpibtmu, OID_AUTO, txempty, CTLFLAG_RW, &rpibtmuTxEmpty, 0,
+    "Transmitter idle on LSR_TXEMPTY instead of LSR_TXIDLE (test only)");
 
 #include <dev/ofw/ofw_bus_subr.h>
 

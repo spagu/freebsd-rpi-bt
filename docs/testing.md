@@ -334,6 +334,29 @@ The first attach creates no `/dev/cuau1`: the name of the old tty is still in de
 
 Afterwards: the mini UART back on the built-in `uart1`, `rpibtmu` unloaded, `/etc/rc.conf.d/rpibt` restored, the stack running, Wi-Fi associated.
 
+## 2k. Board run: hardware flow control on the mini UART route
+
+Same board, route and phone as 2j, `rpibtmu` with two test switches (rpibtmu(4)): `hw.rpibtmu.flow` holds bits 2 to 7 of `AUX_MU_CNTL_REG`, ORed in where the driver turns the UART on, so it takes effect at the next open; `hw.rpibtmu.txempty=1` brings back the withdrawn third change of the patch, read at every interrupt. Pins 30 and 31 were muxed by hand with `sysctl dev.gpio.0.pin.30.function=alt5` and the same for 31, and `rpibt_rts_pin` was left empty for the session so that `rpibtpower` does not take pin 31 back as a GPIO. Measured **[R]** unless marked.
+
+**Polarity.** Bit 2 (receive auto flow on RTS) and bit 3 (transmit auto flow on CTS) with each setting of the two assert-level bits, one `service rpibt onestart` each:
+
+| `hw.rpibtmu.flow` | Bits 6, 7 (RTS, CTS level) | Radio start | Pins 30, 31 after |
+| --- | --- | --- | --- |
+| 0x0c | clear, clear | no answer to Reset | 1, 1 |
+| 0x4c | set, clear | no answer to Reset | 1, 0 |
+| 0x8c | clear, set | no answer to Reset | 1, 1 |
+| 0xcc | set, set | patch loaded, 3262 ms; `read_bd_addr` answers | 0, 0 |
+
+Only 0xcc works: both lines asserted low, as the radio expects. With bit 6 clear the board's RTS (pin 31) stays high and the radio holds its answer; with bit 7 clear the board holds its own transmission. The BCM2835 manual's wording of bits 6 and 7 is easy to read the other way round; the table is the measurement.
+
+**Under flow control (0xcc), the patch without its third change:** a radio start costs 397 thousand interrupts (413 to 419 thousand without flow control, 2e to 2g), `l2ping -c 20 -f` to the phone 20 of 20 in three runs, `rx_overruns` 0.
+
+**The third change under flow control (0xcc, `txempty=1`):** 4901 interrupts per start, 3245 ms, `read_bd_addr` answers, and `l2ping` 0 of 20 in three runs, as without flow control in 2j. Flow control does not explain the dead link. A reading from the source **[F]**: `uart_mu_bus_transmit()` writes the whole batch, up to `sc_txfifosz` = 8 bytes, without checking the FIFO (`dev/uart/uart_dev_mu.c:470-473`), and `LSR_TXEMPTY` (bit 5) means only that the transmit FIFO has room for at least one byte (BCM2835 ARM Peripherals 2.2.2). When a receive interrupt comes during a transmission, `uart_mu_bus_ipend()` with the change reports the transmitter idle, `uart_core` sends the next batch into a FIFO that is not empty, and the bytes beyond its room are lost. A command and its answer do not overlap, so short command traffic survives; on an ACL link both directions are busy. That this is the cause is an inference **[U]**: it fits the data, and no run counted the lost bytes.
+
+**Duplex under flow control (0xcc).** `rfcomm_sppd -a` with 1 MB each way at once, as in 2i and 2j, once: no stall at 18 432 bytes. The board's `rfcomm_sppd` ends on its own after 139 s with 507 784 bytes received (plus the `(null)` and newline it appends), the first 18 432 identical to the earlier run's file. The `ng_h4` node counts 1 082 773 bytes received and 1 050 596 sent in that time and no framing error (`get_stat` shows no error field above zero), `rx_overruns` 0. About 1 MB with ACL, L2CAP and RFCOMM headers reached the board's HCI node, and about half of it reached `rfcomm_sppd`. Where the rest stays (HCI, L2CAP, RFCOMM socket or the program) is not known **[U]**. The phone's side could not be read: the ADB link to it dropped during the run.
+
+Afterwards: pin 30 back to input, the mini UART back on the built-in `uart1`, `rpibtmu` unloaded, `/etc/rc.conf.d/rpibt` restored (pin 31 again driven by `rpibtpower`), the stack running, Wi-Fi associated.
+
 ## 3. Not run yet
 
 Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i). Each row below is one board session still needed.
@@ -343,7 +366,7 @@ Run against the real radio so far, on the Zero 2 W with the radio on the mini UA
 | `tools/radio-test.sh` stages beyond `power` on the real radio | the board on the mini UART route; `RPIBT_RTS_PIN=31` |
 | PL011 transmit under route B: register snapshot and firmware power state (section 2d) | the owner at the board; consent to change `config.txt` and to load `rpibtuart` |
 | Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set; on the mini UART route `rpibtfw` refuses a speed whose divisor misses by more than 2% |
-| Serial link both ways at once, and the board as RFCOMM server | duplex stalls with `ng_h4` framing errors on the mini UART route (section 2i): a run with the `uart_mu` patch; the server side needs the RFCOMM listener fixed in the kernel first |
+| Serial link both ways at once, and the board as RFCOMM server | without flow control duplex stalls with `ng_h4` framing errors (sections 2i, 2j); with flow control (section 2k) it passes the stall, but about half the received data does not reach `rfcomm_sppd`: a run with the phone's files read over ADB; the server side needs the RFCOMM listener fixed in the kernel first |
 | Low Energy | as above and a second Bluetooth device with Low Energy; `tools/le-test.sh` |
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3; method as in `tools/coex-test.sh` (section 4a), whose write of `btc_mode` needs the owner's consent |
 | Pi 4: `config.txt` change that moves the radio's UART (route A or B of [hardware.md](hardware.md) section 5), then probe, patch, attach, `rc.d/rpibt`, 5 stop and start cycles | the serial console attached and answering before the change; build, install, `ng_h4` load and the power line are done (sections 2c, 2e); whether the radio answers on the Pi 4's mini UART route is not tried; whether the PL011 transmits there when it is not the console is the open question of section 2a |

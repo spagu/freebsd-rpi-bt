@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Hardware flow control on the mini UART route, as a test in `rpibtmu(4)`** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2k). New test switches `hw.rpibtmu.flow` (bits 2 to 7 of `AUX_MU_CNTL_REG`, applied at the next open) and `hw.rpibtmu.txempty` (the withdrawn `LSR_TXEMPTY` change, at run time); both default to off. With pins 30 and 31 in alt5 only 0xcc works, both lines asserted low; 0x0c, 0x4c and 0x8c get no answer to Reset. Under 0xcc: patch load 3262 ms, `l2ping` 20 of 20 in three runs.
+
+### Found
+- **Flow control does not save the `LSR_TXEMPTY` change** (section 2k): `l2ping` 0 of 20 in three runs, as without it. Read in the source: `uart_mu_bus_transmit()` writes a batch of up to 8 bytes without checking the FIFO, and `LSR_TXEMPTY` means only room for one byte; with a receive interrupt during transmission the next batch overruns the FIFO. Not yet proven by a count.
+- **Duplex under flow control passes the 18 KB stall** (section 2k, one run): the board's `ng_h4` node received about 1 MB with no framing error, but `rfcomm_sppd` got 507 784 bytes before it ended; where the rest stays is open.
+
+### Added
 - **`rpibtmu(4)`: the mini UART patch as a loadable module** (built and run on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2j). `make module-mu` builds `uart_dev_mu.c` from the kernel source with `patches/uart_dev_mu.diff` applied, under its own driver name. `devctl set driver -f uart1 rpibtmu` moves the mini UART onto it; a following `devctl detach` and `attach` creates `/dev/cuau1`. The patch can now be tested on stock GENERIC, where `uart` is compiled in. Not installed by `make install`.
 
 ### Changed
