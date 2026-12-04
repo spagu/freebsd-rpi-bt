@@ -193,7 +193,7 @@ Under `dtrace` every `uart_intr` call ends with one `ipend` of 0, and the counts
 
 The source says which time **[F]**: `uart_mu_bus_ipend` reads `AUX_MU_IIR_REG`; on the transmit cause it reports `SER_INT_TXIDLE` and turns the transmit interrupt off only when `AUX_MU_LSR_REG` has `LSR_TXIDLE` (bit 6: FIFO empty and the shifter idle), and otherwise returns 0 with the interrupt left on (`uart_dev_mu.c:386-395`). `uart_intr` returns on the first `ipend` of 0 (`uart_core.c:433`), and the level interrupt is taken again at once. Between the FIFO running empty (`LSR_TXEMPTY`, bit 5) and the last stop bit, one frame time (10 bits, 87 µs at 115200), the handler runs about 100 times, under 1 µs a pass (derived). `uart_dev_ns8250.c:820-821` reports `SER_INT_TXIDLE` on the transmit cause without waiting for the shifter.
 
-Reading: a cost of `uart_mu`, not of this project and not an error. No byte is lost and the H4 counters show no error; the CPU spends one frame time in the handler per 8 bytes sent, about one eighth of a core while the radio is sent data at 115200 (derived). A patch load sends about 30 KB in about 3800 batches, so about 400 thousand empty interrupts, which agrees with the 413 to 419 thousand per start measured in N4, 2f and 2g (derived). The cost per byte falls with the speed, since the frame time shrinks. The change of the test from `LSR_TXIDLE` to `LSR_TXEMPTY` is part 3 of [patches/uart_dev_mu.diff](../patches/uart_dev_mu.diff); not built or run **[U]**.
+Reading: a cost of `uart_mu`, not of this project and not an error. No byte is lost and the H4 counters show no error; the CPU spends one frame time in the handler per 8 bytes sent, about one eighth of a core while the radio is sent data at 115200 (derived). A patch load sends about 30 KB in about 3800 batches, so about 400 thousand empty interrupts, which agrees with the 413 to 419 thousand per start measured in N4, 2f and 2g (derived). The cost per byte falls with the speed, since the frame time shrinks. Testing `LSR_TXEMPTY` instead removes the empty interrupts but breaks the link to a peer; that change was tried on the board and withdrawn (section 2j).
 
 **State left on the board:** the permanent route above. To undo it: `cp /boot/loader.conf.pre-miniuart-perm /boot/loader.conf`, `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`, `rm /etc/rc.conf.d/rpibt`, `shutdown -r now`; restore `config.txt` first or together with `loader.conf`, never `loader.conf` alone. If a boot stops, N5 gets in.
 
@@ -296,11 +296,43 @@ So the pairing method was not the cause, and `hcsecd` with a PIN is enough. Two 
 | board to phone alone | 1 048 576 bytes in 95 s, identical; `ng_h4` error counters stay 0 |
 | both at once, twice | stalls: the board receives 18 432 bytes, the phone 24 369, both times; `ng_h4` counts `badIndicator` 346 and 127, `skipped` 2 and 3, `oversize` 1 and 0. The board's `ubt8hci` then answers, but the next `rfcomm_sppd` fails with `Device busy` until the stack is stopped and started |
 
-About 11 KB/s in one direction is close to the 11.5 KB/s that 115200 bit/s carries. The duplex loss is bytes lost on the board's receive side while it also transmits, which fits the mini UART route: no flow control, an 8-byte receive FIFO, and the transmit interrupt that `uart_mu` leaves on for about 100 empty passes per batch (section 2e). That the loss happens in the UART and not higher up is an inference **[U]**; a run with part 3 of `patches/uart_dev_mu.diff` would tell.
+About 11 KB/s in one direction is close to the 11.5 KB/s that 115200 bit/s carries. The duplex loss is bytes lost on the board's receive side while it also transmits, which fits the mini UART route: no flow control, an 8-byte receive FIFO, and the transmit interrupt that `uart_mu` leaves on for about 100 empty passes per batch (section 2e). That the loss happens in the UART and not higher up is an inference **[U]**. Section 2j repeats the run on the patched driver and finds the same stall.
 
 `rfcomm_sppd` in stdin/stdout mode writes `(null)` and a newline to stdout when the link closes: 7 bytes at the end of every received file, after the data (the first 1 048 576 bytes match). Not looked up in the source.
 
 Afterwards: no `hcsecd`, `sdpd`, `l2ping` or `rfcomm_sppd` left running, debug levels back to 3, the stack stopped and started again and answering, the phone's key kept in `/var/db/hcsecd.keys`.
+
+## 2j. Board run: the mini UART patch as a module, and the duplex stall again
+
+Same board, route and phone as 2i. Measured **[R]** unless marked.
+
+**The patch as a module.** uart(4) and `uart_mu` are compiled into GENERIC (`kldstat -v` lists `simplebus/uart`), so the stock `uart.ko` cannot be loaded beside them. [rpibtmu(4)](../man/rpibtmu.4) is `uart_dev_mu.c` from the board's source tree with [patches/uart_dev_mu.diff](../patches/uart_dev_mu.diff) applied at build time, under a driver name of its own. The built-in driver wins every normal probe (both return 0 and the first driver in the list takes the device, `kern/subr_bus.c:747,1738` **[F]**), so the module probes with `BUS_PROBE_NOWILDCARD` and takes the mini UART only when told to:
+
+```sh
+service rpibt onestop
+kldload ./rpibtmu.ko
+devctl set driver -f uart1 rpibtmu
+devctl detach rpibtmu1 && devctl attach rpibtmu1   # the tty, see below
+service rpibt onestart
+```
+
+The first attach creates no `/dev/cuau1`: the name of the old tty is still in devfs within the same `devctl` call, and `tty_makedevf()` asks for `MAKEDEV_CHECKNAME` (`kern/tty.c:1406` **[F]**) and `uart_tty_attach()` ignores the error. The device keeps its fixed class across `devctl detach`, and the second attach creates `cuau1`: 7 of 7 switches to the module, 3 of 3 back. Way back: `devctl set driver -f rpibtmu1 uart`, then the same detach and attach of `uart1`, then `kldunload rpibtmu`. While the radio is on `rpibtmu1`, `hw.rpibtaux.quiet` finds no `uart` unit and `rc.d/rpibt` with `rpibt_rx_quiet="YES"` refuses to power the radio (`stage power failed`); the runs below used `rpibt_rx_quiet="NO"` for the session.
+
+**Three changes, measured one at a time.** The patch first carried three changes: the receiver off at attach (1), the divisor as the BCM2835 manual gives it (2), and a third in `uart_mu_bus_ipend()` that reported the transmitter idle on `LSR_TXEMPTY` instead of `LSR_TXIDLE`. With all three:
+
+| Load | Built-in driver (2e to 2g) | With the third change |
+| --- | --- | --- |
+| one start, patch load included (121 records) | 413 to 419 thousand interrupts, 3272 ms | 4901 interrupts, 3245 ms |
+| 100 × `hccontrol read_bd_addr` | 11423 | 1400 |
+| 20 × `hccontrol change_local_name`, 248 characters | 68794 | 780 |
+| `stack-test.sh -I` | 4.6 million, 8 of 8 | 54222, 8 of 8, error counters 0 |
+| `l2ping -c 20 -f` to the phone | 20 of 20 | 0 of 20, three runs |
+
+`change_local_name` and `read_local_name` agree for names of 1 to 100 characters, so commands reach the radio intact. Once an ACL connection carries data, the radio stops answering: the connection comes up (handle assigned, the first echo request reported sent by the radio), then nothing more arrives, and every HCI command times out with one transmit interrupt and no receive interrupt each. Even `l2ping -s 1` (14 bytes on the wire) gets no reply. The same `l2ping` on the built-in driver right after: 20 of 20. With changes 1 and 2 only: 20 of 20, `read_bd_addr` answers, 3262 ms per patch load. The third change was taken out of the patch. Why it breaks the link is not known **[U]**. With it, the next batch follows the last byte with no gap; this route has no flow control (the overlay muxes only pins 32 and 33 to the mini UART and leaves CTS and RTS on 30 and 31 alone, [dts/rpibt-miniuart.dtso](../dts/rpibt-miniuart.dtso)), so the radio may lose bytes it cannot take while it serves a link.
+
+**Duplex on changes 1 and 2.** `rfcomm_sppd -a` with 1 MB each way at once, as in 2i: the board receives 18 432 bytes, the phone 24 369, the same numbers as both runs on the built-in driver; `ng_h4` counts `badIndicator` 129 and `skipped` 3, `dev.rpibtmu.1.rx_overruns` stays 0. Both received files match the sent data byte for byte up to where they end: nothing arrives corrupted, the stream stops. The divisor and the receiver change do not affect the stall. Whether the empty transmit interrupts cause it is still open **[U]**: removing them needs a change that leaves a gap between batches, or flow control on this route.
+
+Afterwards: the mini UART back on the built-in `uart1`, `rpibtmu` unloaded, `/etc/rc.conf.d/rpibt` restored, the stack running, Wi-Fi associated.
 
 ## 3. Not run yet
 

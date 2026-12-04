@@ -1,0 +1,117 @@
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2026 The freebsd-rpi-bt authors
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHORS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+/*
+ * rpibtmu: the kernel's mini UART driver with patches/uart_dev_mu.diff,
+ * as a module, to test that patch on a stock GENERIC kernel.
+ *
+ * uart(4) and uart_mu are compiled into GENERIC, so the stock uart.ko
+ * cannot be loaded next to them.  The Makefile copies
+ * SYSDIR/dev/uart/uart_dev_mu.c, applies the patch, and this file
+ * includes the result: every symbol of it is static, so nothing clashes
+ * with the kernel's copy.  The driver below is that file's uart_mu_class
+ * behind its own name.
+ *
+ * The probe returns BUS_PROBE_NOWILDCARD: the driver never takes a device
+ * by itself, only one handed to it with
+ * "devctl set driver -f uart1 rpibtmu".  The built-in driver would win a
+ * normal probe, since both return 0 and the built-in one comes first in
+ * the driver list (kern/subr_bus.c:747, :1738).  The way back is
+ * "devctl set driver -f rpibtmu1 uart".
+ *
+ * Attach moves the device to unit RPIBTMU_UNIT before uart_bus_attach():
+ * the tty is named after the unit ("u%r", uart_tty.c:438), so unit 0 of
+ * this devclass would ask for ttyu0, the console's name.  With unit 1 the
+ * device is /dev/cuau1, as the built-in uart1 was.
+ */
+
+#include "uart_dev_mu_patched.c"
+
+#include <sys/module.h>
+
+#include <dev/ofw/ofw_bus_subr.h>
+
+#define	RPIBTMU_UNIT	1
+
+static int
+rpibtmuProbe(device_t dev)
+{
+	struct uart_softc *sc;
+	phandle_t node;
+	pcell_t clock, shift, iowidth;
+	int err;
+
+	if (!ofw_bus_status_okay(dev))
+		return (ENXIO);
+	if (!ofw_bus_is_compatible(dev, "brcm,bcm2835-aux-uart"))
+		return (ENXIO);
+
+	sc = device_get_softc(dev);
+	sc->sc_class = &uart_mu_class;
+	node = ofw_bus_get_node(dev);
+	if ((err = uart_fdt_get_clock(node, &clock)) != 0)
+		return (err);
+	if (uart_fdt_get_shift(node, &shift) != 0)
+		shift = uart_getregshift(sc->sc_class);
+	if (uart_fdt_get_io_width(node, &iowidth) != 0)
+		iowidth = uart_getregiowidth(sc->sc_class);
+
+	err = uart_bus_probe(dev, (int)shift, (int)iowidth, (int)clock, 0, 0,
+	    0);
+	if (err != 0)
+		return (err);
+	device_set_desc(dev, "BCM2835 Mini-UART, uart_dev_mu.diff");
+	return (BUS_PROBE_NOWILDCARD);
+}
+
+static int
+rpibtmuAttach(device_t dev)
+{
+	int err;
+
+	if ((err = device_set_unit(dev, RPIBTMU_UNIT)) != 0) {
+		device_printf(dev, "unit %d taken (%d)\n", RPIBTMU_UNIT, err);
+		return (err);
+	}
+	return (uart_bus_attach(dev));
+}
+
+static device_method_t rpibtmuMethods[] = {
+	DEVMETHOD(device_probe,		rpibtmuProbe),
+	DEVMETHOD(device_attach,	rpibtmuAttach),
+	DEVMETHOD(device_detach,	uart_bus_detach),
+	DEVMETHOD_END
+};
+
+static driver_t rpibtmuDriver = {
+	"rpibtmu",
+	rpibtmuMethods,
+	sizeof(struct uart_softc),
+};
+
+DRIVER_MODULE(rpibtmu, simplebus, rpibtmuDriver, 0, 0);
+MODULE_VERSION(rpibtmu, 1);

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **`rpibtmu(4)`: the mini UART patch as a loadable module** (built and run on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2j). `make module-mu` builds `uart_dev_mu.c` from the kernel source with `patches/uart_dev_mu.diff` applied, under its own driver name. `devctl set driver -f uart1 rpibtmu` moves the mini UART onto it; a following `devctl detach` and `attach` creates `/dev/cuau1`. The patch can now be tested on stock GENERIC, where `uart` is compiled in. Not installed by `make install`.
+
+### Changed
+- **`patches/uart_dev_mu.diff` no longer changes the transmit interrupt** (measured on the Zero 2 W, section 2j). Reporting the transmitter idle on `LSR_TXEMPTY` cut the interrupts of a radio start from about 413 thousand to 4901, but the radio stopped answering once an ACL connection carried data: `l2ping` 0 of 20 in three runs, 20 of 20 on the built-in driver and on the patch without that change. The patch keeps the receiver-off and divisor changes, now built and run: patch load, `stack-test.sh` 8 of 8, `l2ping` 20 of 20.
+
+### Found
+- **The duplex stall does not depend on the divisor or the receiver change** (measured, section 2j). With `rfcomm_sppd -a`, 1 MB each way at once on the patched driver, the board receives 18 432 bytes and the phone 24 369, as on the built-in driver; `badIndicator` 129, `skipped` 3, `rx_overruns` 0. Both files match the sent data up to where they end: the stream stops, nothing arrives corrupted.
+
+### Added
 - **A pairing that holds, on the Zero 2 W** (measured, [docs/testing.md](docs/testing.md) section 2i). The phone of the earlier run dropped the bond because the board ran no SDP server: after pairing the phone searches the board's services and removes the bond when nothing answers. With `sdpd` running, both a legacy PIN pairing through `hcsecd` and a Secure Simple Pairing hold across reconnects. `tools/link-test.sh` now starts `sdpd` for the pairing when none runs (new key `sdpServer`) and passes 9 of 9 against the phone: `pairing` without a prompt, `l2ping` 1000 of 1000, 10 of 10 cycles, drop counters 0. Host tests: 100% line coverage of `link-test.sh`.
 
 ### Found

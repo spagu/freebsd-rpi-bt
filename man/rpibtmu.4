@@ -1,0 +1,101 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The freebsd-rpi-bt authors
+.\"
+.Dd December 4, 2026
+.Dt RPIBTMU 4
+.Os
+.Sh NAME
+.Nm rpibtmu
+.Nd the mini UART driver with patches/uart_dev_mu.diff, as a module
+.Sh SYNOPSIS
+Built from the top of the repository:
+.Bd -literal -offset indent
+make module-mu
+.Ed
+.Pp
+Moving the mini UART onto it, with nothing holding the tty:
+.Bd -literal -offset indent
+kldload driver/rpibtmu/rpibtmu.ko
+devctl set driver -f uart1 rpibtmu
+devctl detach rpibtmu1
+devctl attach rpibtmu1
+.Ed
+.Pp
+And back:
+.Bd -literal -offset indent
+devctl set driver -f rpibtmu1 uart
+devctl detach uart1
+devctl attach uart1
+kldunload rpibtmu
+.Ed
+.Sh DESCRIPTION
+GENERIC has
+.Xr uart 4
+and its mini UART driver
+.Li uart_mu
+compiled in, so a changed
+.Pa uart_dev_mu.c
+cannot be loaded as
+.Pa uart.ko .
+The
+.Nm
+module is that file from the kernel source tree
+.Pq Pa SYSDIR/dev/uart/uart_dev_mu.c
+with
+.Pa patches/uart_dev_mu.diff
+applied when it is built, behind a driver name of its own.
+It is a test vehicle for the patch on a stock kernel, not a driver to keep
+loaded.
+.Pp
+The driver never takes a device by itself: its probe returns
+.Dv BUS_PROBE_NOWILDCARD
+and accepts only a node compatible with
+.Qq brcm,bcm2835-aux-uart .
+.Xr devctl 8
+hands it the mini UART.
+At attach it moves the device to unit 1, so that the tty is
+.Pa /dev/cuau1
+as before; unit 0 would ask for the console's name.
+.Pp
+The first attach after
+.Ql devctl set driver
+creates no tty: the name of the old one is still in use within that call.
+The detach and attach that follow create it.
+.Sh FILES
+.Bl -tag -width "driver/rpibtmu/rpibtmu.ko" -compact
+.It Pa driver/rpibtmu/rpibtmu.ko
+the module, not installed by
+.Ql make install
+.It Pa patches/uart_dev_mu.diff
+the patch it carries
+.El
+.Sh SEE ALSO
+.Xr rpibtaux 4 ,
+.Xr uart 4 ,
+.Xr devctl 8 ,
+.Xr rpibt 8
+.Sh CAVEATS
+While the mini UART is on
+.Nm ,
+.Va hw.rpibtaux.quiet
+finds no
+.Li uart
+unit and fails, so
+.Xr rpibt 8
+with
+.Va rpibt_rx_quiet
+set to
+.Dq YES
+refuses to power the radio.
+Set it to
+.Dq NO
+for the session.
+.Pp
+Built on a Raspberry Pi Zero 2 W with
+.Fx 15.1-RELEASE-p7
+GENERIC and
+run there with the radio on the mini UART: patch load, stack cycles and
+.Xr l2ping 8
+to a phone, 20 of 20.
+Not run on a Pi 4.

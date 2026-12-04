@@ -4,10 +4,12 @@ baud divisor as the BCM2835 manual gives it.
 Against FreeBSD releng/15.1, sys/dev/uart/uart_dev_mu.c.  Apply from the
 top of a source tree with: patch -p1 < uart_dev_mu.diff
 
-Status: compiled nowhere yet, not run.  Written from the FreeBSD source
-and the BCM2835 ARM Peripherals manual (sections 2.1.1, 2.2.1, 2.2.2);
-the board session that tests the rpibtaux module (docs/testing.md,
-section 2c) also decides whether this goes upstream.
+Status: built as a module on a Zero 2 W with 15.1-RELEASE-p7 GENERIC
+(driver/rpibtmu, rpibtmu(4)) and run with the radio on the mini UART at
+115200 (docs/testing.md, section 2j): patch load, stack-test.sh 8 of 8,
+l2ping 20 of 20 to a phone.  Not built into a kernel yet.  Written from
+the FreeBSD source and the BCM2835 ARM Peripherals manual (sections
+2.1.1, 2.2.1, 2.2.2).
 
 1. uart_mu_bus_attach() enables the receive interrupt (lines 315-316) but
    never touches AUX_MU_CNTL_REG; for a unit that is not the console the
@@ -27,16 +29,14 @@ section 2c) also decides whether this goes upstream.
    is 0.27% slow at 115200 and 2.3% slow at 1000000; the rounded reg - 1
    is 0.1% and 0.8% fast there (460800 keeps its value, 0.27% slow).
 
-3. uart_mu_bus_ipend() reports SER_INT_TXIDLE, and turns the transmit
-   interrupt off, only when LSR_TXIDLE is set: the FIFO empty and the
-   shifter idle.  Between the FIFO running empty and the last stop bit
-   it returns 0 with the level interrupt still on, so the interrupt is
-   taken again at once for one frame time.  Measured on a Zero 2 W at
-   115200 (radio on the mini UART): about 100 interrupts with nothing to
-   do after every transmit batch, about 400 thousand for a 30 KB write.
-   The change tests LSR_TXEMPTY instead, as ns8250 reports
-   SER_INT_TXIDLE on IIR_TXRDY (uart_dev_ns8250.c:820-821).  Not checked:
-   whether a close can now drop the last byte still in the shifter.
+Withdrawn after the board run: a third change made uart_mu_bus_ipend()
+report SER_INT_TXIDLE on LSR_TXEMPTY instead of LSR_TXIDLE.  It cut the
+empty transmit interrupts from about 413 thousand to about 4.9 thousand
+per patch load, but with it the radio stops answering as soon as an ACL
+connection carries data: l2ping 0 of 20 against 20 of 20 without it,
+reproduced three times.  The next batch then follows the last byte with
+no gap, and with no flow control on this route the radio seems to lose
+bytes; that reading is not proven (docs/testing.md, section 2j).
 
 Not in this patch: uart_mu never sets the mini UART bit of AUX_ENABLES
 (0x7e215004) and relies on the firmware for it.  That register is outside
@@ -89,18 +89,3 @@ and for which FreeBSD has no driver.
  	/* Clear interrupts */
  	__uart_setreg(bas, AUX_MU_IIR_REG, IIR_CLEAR);
  	/* Enable interrupts */
-@@ -384,7 +403,13 @@
- 	if (ints & IIR_RXREADY) {
- 		ipend |= SER_INT_RXREADY;
- 	} else if (ints & IIR_TXREADY) {
--		if (__uart_getreg(bas, AUX_MU_LSR_REG) & LSR_TXIDLE) {
-+		/*
-+		 * The FIFO is empty: ask for the next bytes now.  Waiting for
-+		 * LSR_TXIDLE leaves the level interrupt asserted while the
-+		 * last byte shifts out, and it is taken again and again for
-+		 * that frame time.
-+		 */
-+		if (__uart_getreg(bas, AUX_MU_LSR_REG) & LSR_TXEMPTY) {
- 			if (sc->sc_txbusy)
- 				ipend |= SER_INT_TXIDLE;
- 

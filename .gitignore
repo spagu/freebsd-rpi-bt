@@ -26,6 +26,11 @@ opt_*.h
 /driver/rpibtaux/@
 /driver/rpibtaux/arm
 /driver/rpibtaux/x86
+/driver/rpibtmu/@
+/driver/rpibtmu/arm
+/driver/rpibtmu/arm64
+/driver/rpibtmu/x86
+/driver/rpibtmu/uart_dev_mu_patched.c
 
 # The five programs built in tools/
 /tools/rpibtprobe
