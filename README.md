@@ -24,9 +24,9 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 ## State
 
-**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, an inquiry finds devices nearby, and `l2ping` and SDP reach a phone, also across stop and start of the stack, and a pairing with the phone holds across reconnects. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
+**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, an inquiry finds devices nearby, and `l2ping` and SDP reach a phone, also across stop and start of the stack, a pairing with the phone holds across reconnects, and `rfcomm_sppd` carries 1 MB to and from the phone in each direction alone. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
 
-**Not run:** the radio on a Pi 4, the serial link (`rfcomm_sppd`; as a server it needs a FreeBSD kernel fix), Low Energy and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
+**Not working yet:** the serial link both ways at once (framing errors on the mini UART) and `rfcomm_sppd` as a server (needs a FreeBSD kernel fix). **Not run:** the radio on a Pi 4 and Pi 5, Low Energy and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
 
 ## Boards
 
@@ -34,7 +34,7 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 | --- | --- | --- | --- |
 | Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded from `loader.conf`), starts at boot: [docs/testing.md](docs/testing.md) section 2e |
 | Pi 4 Model B | CYW43455 | yes | installed, `ng_h4` loads, the power line works; the radio is not run |
-| Pi 5 Model B | CYW43455 | yes | cannot reach the radio: FreeBSD 15.1 has no driver for its UART or its power-line GPIO |
+| Pi 5 Model B | CYW43455 | yes | not run: FreeBSD 15.1 has no driver for its UART or its power-line GPIO; `rpi5bt.ko` adds both, written and host-tested, not yet built or loaded on the board ([docs/pi5.md](docs/pi5.md)) |
 
 The Wi-Fi radio of the same chips is driven by `cywfm`, a separate module in a separate repository.
 
