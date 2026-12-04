@@ -26,7 +26,7 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 **Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, an inquiry finds devices nearby, and `l2ping` and SDP reach a phone, also across stop and start of the stack, a pairing with the phone holds across reconnects, and `rfcomm_sppd` carries 1 MB to and from the phone in each direction alone. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
 
-**Not working yet:** the serial link both ways at once (framing errors on the mini UART) and `rfcomm_sppd` as a server (needs a FreeBSD kernel fix). **Not run:** the radio on a Pi 4 and Pi 5, Low Energy and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
+**Not working yet:** the serial link both ways at once (FreeBSD's RFCOMM socket drops frames, [docs/testing.md](docs/testing.md) section 2l) and `rfcomm_sppd` as a server (needs a FreeBSD kernel fix). **Not run:** the radio on a Pi 4 and Pi 5, Low Energy and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
 
 ## Boards
 

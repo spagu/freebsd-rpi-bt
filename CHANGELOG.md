@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Found
+- **Where the duplex data goes under flow control** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2l, three runs, the phone's files read over ADB). Board to phone: 1 MB identical. Phone to board: 505 786 bytes, the same file each run. The UART, HCI and L2CAP carry the whole megabyte (no framing error, no overrun, no queue drop); FreeBSD's RFCOMM socket throws away 815 frames of 666 bytes, 542 790 bytes, every missing byte. Read in the source: `rfcomm_sppd` stops reading while its write blocks, and `ng_btsocket_rfcomm` grants credits without subtracting those the peer holds and returns none on read, so frames beyond the full receive queue are dropped. The kernel logs only 81 of the 815 drops (one message a second). A fix is not written yet.
+- **Why `rfcomm_sppd` appends `(null)`**: it prints the tty name for wrapper scripts, a NULL pointer in stdin/stdout mode, buffered until exit.
+
 ### Added
 - **`rpibtuart(4)` manual page and `make module-uart`** for the PL011 diagnostic module (built, never loaded). `make clean` cleans it too; `make install-man` installs the page, the module stays uninstalled.
 
