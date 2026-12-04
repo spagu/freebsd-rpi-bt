@@ -4,8 +4,9 @@
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
 # tools/link-test.sh with stub commands (bt-stubs.sh): pairing with a
-# scratch hcsecd configuration, l2ping, sdpcontrol, counters, stop/start
-# under traffic, cleanup, failures, refusals, usage.
+# scratch hcsecd configuration, a run without pairing (-P), l2ping,
+# sdpcontrol, counters, stop/start under traffic, cleanup, INT and TERM
+# during an l2ping, failures, refusals, usage.
 #   sh tests/sh/test_bt_link.sh
 
 NAME=link-test
@@ -45,6 +46,20 @@ expectIn "hcsecd stopped at exit" "$L" "hcsecd: TERM"
 expectEq "traffic per cycle, one pairing ping, one run" "12" "$(count '^l2ping ')"
 expectEq "stack stopped again (it was down)" "service rpibt onestop" "$(tail -n 1 "$L")"
 expectEq "scratch directory removed" 0 "$(ls "$W/tmp" | wc -l | tr -d ' ')"
+
+# -P: no hcsecd, no authentication, no pairing check, one l2ping fewer.
+reset
+: > "$W/hcsecd.running"
+run link-test.sh -a $PEER -P
+expectStatus "without pairing" 0 "$rc"
+expectNotIn "no pairing check" "$OUT" "check pairing"
+expectIn "closing line without pairing" "$OUT" "link-test: 8 of 8 checks ok"
+expectEq "no hcsecd started" 0 "$(count '^hcsecd')"
+expectNotIn "authentication left alone" "$L" "write_authentication_enable"
+expectEq "traffic per cycle and one run" "11" "$(count '^l2ping ')"
+expectIn "counted run" "$L" "l2ping -a $PEER -c 1000"
+expectIn "cycles without pairing" "$OUT" "check cycleUnderTraffic: 10 of 10 ok"
+expectEq "stack stopped again without pairing" "service rpibt onestop" "$(tail -n 1 "$L")"
 
 reset
 : > "$W/up"
@@ -142,7 +157,7 @@ reset
 run link-test.sh
 expectStatus "no peer" 2 "$rc"
 expectIn "usage text" "$OUT" "usage: link-test.sh -a peer"
-for bad in "-a nonsense" "-a $PEER -c 0" "-a $PEER -n x" "-a $PEER extra" "-x"; do
+for bad in "-a nonsense" "-a $PEER -c 0" "-a $PEER -n x" "-a $PEER extra" "-x" "-P"; do
 	reset
 	run link-test.sh $bad
 	expectStatus "bad argument: $bad" 2 "$rc"
@@ -158,16 +173,31 @@ cp "$REPO/tools/link-test.sh" "$W/lone/"
 run "$W/lone/link-test.sh" -a $PEER 
 expectStatus "no library" 2 "$rc"
 
-# A signal during the pairing ping: hcsecd stopped, stack back as found, 130.
+# A signal during the pairing ping: the hanging l2ping is killed by the
+# script itself (not left to end on its own), hcsecd stopped, stack back as
+# found, 130.
 reset
 : > "$W/hang.l2ping"
 runBg link-test.sh -a $PEER
 waitFor "$W/hang.pid"
 kill -TERM "$(cat "$W/script.pid")"
-kill "$(cat "$W/hang.pid")"
 wait "$SPID"
 expectStatus "TERM during the pairing ping" 130 "$?"
+expectIn "pairing l2ping killed by the script" "$L" "l2ping: killed"
 expectIn "hcsecd stopped" "$L" "hcsecd: TERM"
 expectEq "stack stopped again" "service rpibt onestop" "$(tail -n 1 "$L")"
+
+# HUP during the counted l2ping of a run without pairing (INT takes the same
+# trap; a shell started in the background ignores INT, so it is not sent here).
+reset
+: > "$W/hang.l2ping"
+runBg link-test.sh -a $PEER -P
+waitFor "$W/hang.pid"
+kill -HUP "$(cat "$W/script.pid")"
+wait "$SPID"
+expectStatus "HUP during the counted l2ping" 130 "$?"
+expectIn "counted l2ping killed by the script" "$L" "l2ping: killed"
+expectNotIn "no sdp after the signal" "$L" "sdpcontrol"
+expectEq "stack stopped again after HUP" "service rpibt onestop" "$(tail -n 1 "$L")"
 
 finish

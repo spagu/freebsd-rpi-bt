@@ -4,15 +4,17 @@
 # Copyright (c) 2026 The freebsd-rpi-bt authors
 #
 # On-board test of the data link to a second Bluetooth device, run as root:
-#   link-test.sh -a peer [-c count] [-n cycles] [-N node] [-A]
+#   link-test.sh -a peer [-c count] [-n cycles] [-N node] [-P] [-A]
 # peer is its BD address.  Order: start the stack, get_stat; pairing (hcsecd
 # on a configuration in a scratch directory, authentication enabled, one
 # l2ping); l2ping count packets; sdpcontrol browse; cycles times onestop and
 # onestart while an l2ping runs; ng_h4 counters dropsIn and dropsOut before
-# and after.  The stack is left running or stopped as it was found; hcsecd
-# and l2ping started here are stopped at exit, INT, TERM, HUP.  /etc is not
-# touched.  Refused when an hcsecd is already running.  Addresses are masked
-# in the output unless -A.
+# and after.  -P leaves the pairing out: no hcsecd, authentication not
+# enabled, no pairing check, and a running hcsecd is not refused.  The stack
+# is left running or stopped as it was found; hcsecd and l2ping started here
+# are stopped at exit, INT, TERM, HUP, also while an l2ping is being waited
+# for.  /etc is not touched.  Without -P refused when an hcsecd is already
+# running.  Addresses are masked in the output unless -A.
 #
 # Environment: RPIBT_SERVICE rpibt, RPIBT_NODE ubt8 (-N overrides),
 # RPIBT_L2PING_FLAGS (extra l2ping flags, e.g. to shorten the gap between
@@ -33,14 +35,16 @@ count=1000
 cycles=10
 pingFlags=${RPIBT_L2PING_FLAGS:-}
 pin=${RPIBT_PIN:-0000}
-usage="link-test.sh -a peer [-c count] [-n cycles] [-N node] [-A]"
+pair=1
+usage="link-test.sh -a peer [-c count] [-n cycles] [-N node] [-P] [-A]"
 
-while getopts a:c:n:N:A opt; do
+while getopts a:c:n:N:PA opt; do
 	case $opt in
 	a) peer=$OPTARG ;;
 	c) count=$OPTARG ;;
 	n) cycles=$OPTARG ;;
 	N) btNode=$OPTARG ;;
+	P) pair=0 ;;
 	A) btUnmask=1 ;;
 	*) btUsage "$usage" ;;
 	esac
@@ -53,7 +57,7 @@ case $peer in
 esac
 btNumber "$count" || btUsage "$usage"
 btNumber "$cycles" || btUsage "$usage"
-pgrep -x hcsecd > /dev/null 2>&1 && btRefuse "hcsecd is already running; stop it first"
+[ "$pair" = 0 ] || ! pgrep -x hcsecd > /dev/null 2>&1 || btRefuse "hcsecd is already running; stop it first"
 
 btInit || btRefuse "no work directory"
 btStackSave
@@ -65,6 +69,19 @@ btOnExit 'btStopBg hcsecdPid'
 # pingCount file: replies of l2ping with result=0 in its output.
 pingCount() {
 	grep -c 'bytes from .*result=0\([^x0-9a-fA-F]\|$\)' "$1"
+}
+
+# pingRun out args...: l2ping to the peer with args, output into file out.
+# It runs in the background and is waited for: sh runs a trap only after a
+# foreground command ends, while wait returns at once on INT or TERM, and the
+# exit cleanup then kills the l2ping through pingPid.
+pingRun() {
+	pingOut=$1
+	shift
+	l2ping -a "$peer" "$@" $pingFlags > "$pingOut" 2>&1 &
+	pingPid=$!
+	wait "$pingPid"
+	pingPid=
 }
 
 # readAddr: 0 if read_bd_addr answers.
@@ -95,8 +112,9 @@ if dropsOf before; then st=1; else st=0; fi
 btCheck countersBefore "$st" 1 "get_stat failed or gave no Args line"
 
 # Pairing: hcsecd answers the PIN request of the peer from the scratch file.
-conf=$btWork/hcsecd.conf
-cat > "$conf" << EOF
+if [ "$pair" = 1 ]; then
+	conf=$btWork/hcsecd.conf
+	cat > "$conf" << EOF
 device {
 	bdaddr	$peer;
 	name	"rpibt-test";
@@ -104,17 +122,18 @@ device {
 	pin	"$pin";
 }
 EOF
-hcsecd -d -f "$conf" > "$btWork/hcsecd.out" 2>&1 &
-hcsecdPid=$!
-btHciRead write_authentication_enable 1 > /dev/null 2>&1
-l2ping -a "$peer" -c 1 $pingFlags > "$btWork/pair.out" 2>&1
-paired=0
-if [ "$(pingCount "$btWork/pair.out")" -ge 1 ] && kill -0 "$hcsecdPid" 2> /dev/null; then
-	paired=1
+	hcsecd -d -f "$conf" > "$btWork/hcsecd.out" 2>&1 &
+	hcsecdPid=$!
+	btHciRead write_authentication_enable 1 > /dev/null 2>&1
+	pingRun "$btWork/pair.out" -c 1
+	paired=0
+	if [ "$(pingCount "$btWork/pair.out")" -ge 1 ] && kill -0 "$hcsecdPid" 2> /dev/null; then
+		paired=1
+	fi
+	btCheck pairing "$paired" 1 "no reply after authentication was enabled, or hcsecd stopped"
 fi
-btCheck pairing "$paired" 1 "no reply after authentication was enabled, or hcsecd stopped"
 
-l2ping -a "$peer" -c "$count" $pingFlags > "$btWork/ping.out" 2>&1
+pingRun "$btWork/ping.out" -c "$count"
 replies=$(pingCount "$btWork/ping.out")
 btCheck l2ping "$replies" "$count" "lost packets"
 btKey l2pingRttMs "$(sed -n 's/.* time=\([0-9.]*\) ms.*/\1/p' "$btWork/ping.out" |

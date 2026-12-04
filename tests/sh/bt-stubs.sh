@@ -12,7 +12,8 @@
 #   out.<c>.<verb>.<n>, out.<c>.<verb>, out.<c>   what it prints instead of the default
 #   rc.<c>.<verb>     exit status after such output
 #   rate.dd.<k>       bytes/sec the k-th dd call reports (default 52428800)
-#   hang.<c>          the next call writes its pid to hang.pid and sleeps (once)
+#   hang.<c>          the next call writes its pid to hang.pid and sleeps 30 s
+#                     (once); TERM ends it at once and logs "<c>: killed"
 # Other files: up (the stack runs), hcsecd.running (pgrep finds one),
 # sysctl.<name> (value), sysctl.ro (writes fail), noassoc (ifconfig says not
 # associated).  With SHCOVER_DIR set the script under test runs under bash
@@ -45,7 +46,10 @@ echo $n > "$k"
 if [ -e "$W/hang.$c" ]; then
 	rm -f "$W/hang.$c"
 	echo $$ > "$W/hang.pid"
-	exec "$REALSLEEP" 30
+	"$REALSLEEP" 30 &
+	trap 'kill $! 2> /dev/null; echo "$c: killed" >> "$L"; exit 143' TERM
+	wait
+	exit 0
 fi
 for a in "$@"; do
 	[ ! -e "$W/fail.$c.$a" ] || exit 1
