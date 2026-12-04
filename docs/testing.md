@@ -250,18 +250,38 @@ The `uart1` interrupt count rose by 4612494 over the eleven starts of run 2, abo
 
 After the runs: `rpibt is running (node ubt8)`, no new kernel messages besides the `rpibtaux: quiet` lines, Wi-Fi associated.
 
+## 2h. Board run: a data link to a phone on the Zero 2 W
+
+Same board, route and permanent configuration as 2g. The peer is an Android phone (prefix 48:01:c5) that the inquiry finds; the owner at the phone. Measured **[R]**.
+
+**`link-test.sh` with pairing.** `RPIBT_L2PING_FLAGS=-f sh link-test.sh -a <phone>`: `start`, `countersBefore` and `pairing` pass. The pairing ping, with authentication on, gets its reply after 17.3 s: `hcsecd` answers the `PIN_Code_Request` with `0000`, the owner types `0000` on the phone, and a `Link_Key_Notification` follows. The 1000-packet `l2ping` after it does not finish. Every 8 to 10 replies the phone closes the link: one reply comes back as `0 bytes ... result=0x13` (remote user terminated connection), the next one after 5 to 10 s. On each new connection the controller asks for the link key, `hcsecd` sends the stored key, the phone rejects it and a new `PIN_Code_Request` follows, and the phone asks its owner for the PIN again. Over about ten minutes: 152 replies, 15 disconnects, 30 PIN requests. The phone does not keep the bond, so a peer that pairs once and then keeps the key is still needed. The run was stopped by hand (exit 130). The script cleaned up only after its foreground `l2ping` was killed, because `sh` defers a trap until the foreground command exits. After that the board had no `hcsecd`, no `l2ping` and no work directory, and the stack was running as before.
+
+**Without authentication**, by hand, with `write_authentication_enable 0` and no `hcsecd`:
+
+| Step | Result |
+| --- | --- |
+| `l2ping -c 1000 -f` | 1000 of 1000 replies, `result=0`; round trip mean 34.1 ms, median 30.0, 95th percentile 76.2, maximum 804.1 |
+| `ng_h4` packets over the run | 1509 received, 1005 sent |
+| `sdpcontrol browse` | 14 records |
+| 10 cycles: `l2ping -f` in the background for 4 s, `get_stat`, `onestop`, `onestart`, `read_bd_addr` | 10 of 10, same address each time; 0 to 127 replies in the 4 s before each stop (0 when the connection was not up yet) |
+| `l2ping -c 20 -f` after the cycles | 20 of 20 |
+| `badIndicator`, `oversize`, `skipped`, `idleResets`, `dropsIn`, `dropsOut`, `errorsOut` | absent from every `get_stat` reply, that is 0 (see 2g) |
+
+During the stops the kernel logs `ng_l2cap_lp_con_req: ubt8l2cap - hook "hci" is not connected or valid` and `unable to send LP_ConnectReq message, error=57` for the background `l2ping`: the stack below the L2CAP node has gone, which is expected. Nothing else besides the `rpibtaux: quiet` lines.
+
+Not run in this session: a pairing that holds, and the serial link (`rfcomm_sppd`) with 1 MB each way.
+
 ## 3. Not run yet
 
-Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g). Each row below is one board session still needed.
+Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h). Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
 | `tools/radio-test.sh` stages beyond `power` on the real radio | the board on the mini UART route; `RPIBT_RTS_PIN=31` |
-| Error counters of the `ng_h4` node under real traffic | as above; script `tools/link-test.sh` |
 | PL011 transmit under route B: register snapshot and firmware power state (section 2d) | the owner at the board; consent to change `config.txt` and to load `rpibtuart` |
 | Speed change above 115200 | as above; on the Zero 2 W `rclk` is 0 without the clock overlay, so a change through termios does nothing there and the UART keeps the speed the boot firmware set; on the mini UART route `rpibtfw` refuses a speed whose divisor misses by more than 2% |
-| `l2ping` | as above and a second Bluetooth device that answers; `tools/link-test.sh` |
-| Pairing | as above and a second Bluetooth device; `tools/link-test.sh` |
+| Pairing that holds, and `l2ping` with authentication on | a second Bluetooth device that keeps the link key after the first pairing (the phone of section 2h did not); `tools/link-test.sh` |
+| Serial link: `rfcomm_sppd` with 1 MB each way, compared byte for byte | a second device with a serial port profile |
 | Low Energy | as above and a second Bluetooth device with Low Energy; `tools/le-test.sh` |
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3; method as in `tools/coex-test.sh` (section 4a), whose write of `btc_mode` needs the owner's consent |
 | Pi 4: `config.txt` change that moves the radio's UART (route A or B of [hardware.md](hardware.md) section 5), then probe, patch, attach, `rc.d/rpibt`, 5 stop and start cycles | the serial console attached and answering before the change; build, install, `ng_h4` load and the power line are done (sections 2c, 2e); whether the radio answers on the Pi 4's mini UART route is not tried; whether the PL011 transmits there when it is not the console is the open question of section 2a |
@@ -340,7 +360,7 @@ Checks: `start`, `readBdAddr`, `addressStable`, `counters`, `stopClean` (node go
 
 ### link-test.sh: data link, pairing, SDP
 
-`link-test.sh -a peer [-c count] [-n cycles] [-N node] [-A]`; 1000 packets and 10 cycles by default. `RPIBT_L2PING_FLAGS` adds `l2ping` flags (for example to shorten the gap between packets; with the default gap 1000 packets take a long time), `RPIBT_PIN` is the pin of the scratch entry (`0000`). Order: start the stack; counters; pairing (an `hcsecd -d -f` on a configuration written to the work directory, `write_authentication_enable 1`, one `l2ping`); `l2ping -c count`; `sdpcontrol -a peer browse`; counters again; then `cycles` times: an `l2ping` in the background, counters read, `onestop`, `onestart`, `read_bd_addr`. Refuses (exit 2) when an `hcsecd` already runs. Changes: stack state, authentication enable (reset by the next radio start), a background `hcsecd` and `l2ping`; all stopped or restored at exit. The second device must be discoverable, accept a connection and use the pin of the scratch entry.
+`link-test.sh -a peer [-c count] [-n cycles] [-N node] [-A]`; 1000 packets and 10 cycles by default. `RPIBT_L2PING_FLAGS` adds `l2ping` flags (for example to shorten the gap between packets; with the default gap 1000 packets take a long time), `RPIBT_PIN` is the pin of the scratch entry (`0000`). Order: start the stack; counters; pairing (an `hcsecd -d -f` on a configuration written to the work directory, `write_authentication_enable 1`, one `l2ping`); `l2ping -c count`; `sdpcontrol -a peer browse`; counters again; then `cycles` times: an `l2ping` in the background, counters read, `onestop`, `onestart`, `read_bd_addr`. Refuses (exit 2) when an `hcsecd` already runs. Changes: stack state, authentication enable (reset by the next radio start), a background `hcsecd` and `l2ping`; all stopped or restored at exit. The second device must be discoverable, accept a connection and use the pin of the scratch entry. Run once on the Zero 2 W against a phone (section 2h): `start`, `countersBefore` and `pairing` passed and the `l2ping` and `hcsecd` output parsed as written; the 1000-packet `l2ping` did not finish because the phone dropped the bond. A TERM to the script takes effect only after its foreground `l2ping` exits.
 
 Checks: `start`, `countersBefore`, `pairing` (reply to the ping with authentication on, `hcsecd` still alive), `l2ping` (replies with `result=0`, of `count`), `sdp` (at least one `Record Handle`), `countersAfter`, `dropsIn` and `dropsOut` (zero after the run), `cycleUnderTraffic`. Keys: `beforeDropsIn`, `beforeDropsOut`, `afterDropsIn`, `afterDropsOut`, `l2pingRttMs` (mean of the `time=` values), `sdpRecords`, `cycleDropsInSum`, `cycleDropsOutSum` (counters read just before each stop).
 
