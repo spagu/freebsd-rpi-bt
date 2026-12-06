@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Tested
+- **The RFCOMM credit patch, loaded** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2l). In a boot with the Bluetooth service off, the patched `ng_btsocket.ko` loads by path and `service rpibt onestart` keeps it. On it: `l2ping` to the phone 20 of 20 twice, and an OBEX CONNECT and DISCONNECT with the phone's Object Push server 5 of 5, no dropped frame. The duplex runs the patch is for still need the phone on ADB.
+
 ### Added
 - **`patches/ng_btsocket_rfcomm_credits.diff`: RFCOMM credit flow control without overrun** (built, not run; [docs/testing.md](docs/testing.md) section 2l). FreeBSD's RFCOMM socket now offers the peer only the receive-queue room not already covered by the credits it holds, counts the frame it is receiving before granting more, and returns credits when the application reads (`pr_rcvd`). `ng_btsocket.ko` with the patch builds on the Zero 2 W without warnings. It is not loaded yet: the module refuses to unload, so it needs a boot of its own.
 
