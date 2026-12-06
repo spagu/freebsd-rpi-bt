@@ -4,8 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **`patches/ng_btsocket_rfcomm_credits.diff`: RFCOMM credit flow control without overrun** (built, not run; [docs/testing.md](docs/testing.md) section 2l). FreeBSD's RFCOMM socket now offers the peer only the receive-queue room not already covered by the credits it holds, counts the frame it is receiving before granting more, and returns credits when the application reads (`pr_rcvd`). `ng_btsocket.ko` with the patch builds on the Zero 2 W without warnings. It is not loaded yet: the module refuses to unload, so it needs a boot of its own.
+
 ### Found
-- **Where the duplex data goes under flow control** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2l, three runs, the phone's files read over ADB). Board to phone: 1 MB identical. Phone to board: 505 786 bytes, the same file each run. The UART, HCI and L2CAP carry the whole megabyte (no framing error, no overrun, no queue drop); FreeBSD's RFCOMM socket throws away 815 frames of 666 bytes, 542 790 bytes, every missing byte. Read in the source: `rfcomm_sppd` stops reading while its write blocks, and `ng_btsocket_rfcomm` grants credits without subtracting those the peer holds and returns none on read, so frames beyond the full receive queue are dropped. The kernel logs only 81 of the 815 drops (one message a second). A fix is not written yet.
+- **Where the duplex data goes under flow control** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2l, three runs, the phone's files read over ADB). Board to phone: 1 MB identical. Phone to board: 505 786 bytes, the same file each run. The UART, HCI and L2CAP carry the whole megabyte (no framing error, no overrun, no queue drop); FreeBSD's RFCOMM socket throws away 815 frames of 666 bytes, 542 790 bytes, every missing byte. Read in the source: `rfcomm_sppd` stops reading while its write blocks, and `ng_btsocket_rfcomm` grants credits without subtracting those the peer holds and returns none on read, so frames beyond the full receive queue are dropped. The kernel logs only 81 of the 815 drops (one message a second).
 - **Why `rfcomm_sppd` appends `(null)`**: it prints the tty name for wrapper scripts, a NULL pointer in stdin/stdout mode, buffered until exit.
 
 ### Added
