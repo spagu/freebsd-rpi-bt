@@ -1,0 +1,5 @@
+Bluetooth support for the Raspberry Pi boards: ng_h4 (the HCI UART line
+discipline for netgraph(4)), rpibtaux (the mini UART of the Pi 3, 4 and Zero 2 W)
+and rpi5bt (the UART of the Pi 5), with the patch files of the radios
+(BCM43430A1/B0, BCM4345C0) under share/rpibt/firmware, redistributed under the
+Cypress licence shipped with the package.

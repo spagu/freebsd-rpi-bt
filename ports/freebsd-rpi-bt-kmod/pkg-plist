@@ -1,0 +1,6 @@
+/%%KMODDIR%%/ng_h4.ko
+/%%KMODDIR%%/rpi5bt.ko
+/%%KMODDIR%%/rpibtaux.ko
+share/rpibt/firmware/BCM4345C0.hcd
+share/rpibt/firmware/BCM43430A1.hcd
+share/rpibt/firmware/BCM43430B0.hcd
