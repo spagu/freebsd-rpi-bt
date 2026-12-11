@@ -433,6 +433,40 @@ The Pi 3 B's radio answers with either RTS order, unlike the Pi 4's (section 2m)
 
 **State left on the board:** route A as in section 2e, `/etc/rc.conf.d/rpibt` as in P3 (the Zero 2 W's version beside it as `rpibt.pre-rpi3bt`).
 
+## 2o. Board run: why the Pi 4's power line powers the radio as an input
+
+Pi 4 Model B, FreeBSD 15.1-RELEASE-p7 GENERIC, route A as left by section 2m, `rpibt` running at the start. The Wi-Fi driver of the sibling project stayed loaded and associated. Measured **[R]** unless marked.
+
+**The line.** In the booted tree, `/soc/firmware/gpio` (`raspberrypi,firmware-gpio`, phandle 0x0a, `okay`) names its eight lines `BT_ON`, `WL_ON`, `PWR_LED_OFF`, `GLOBAL_RESET`, `VDD_SD_IO_SEL`, `CAM_GPIO`, `SD_PWR_ON`, `SD_OC_N` (`ofwdump -p /soc/firmware/gpio`). The `bluetooth` node under the mini UART has `shutdown-gpios` `<0x0a 0 0>`: line 0, active high. FreeBSD attaches `raspberrypi_gpio` to the node as `gpio1` (`gpioc1`, parent `bcm2835_firmware0`). The driver turns every request into a mailbox message for GPIO 128 plus the line number (`raspberrypi_gpio.c:51,80,90`), and the firmware drives the expander. Configuring a line as an input sends `dir` 0 and `state` 0, with `term_en` and `term_pull_up` both 0 (`:91-94,122-123`), so FreeBSD asks for no pull.
+
+**How it was read.** `gpioctl` shows FreeBSD's own copy: the direction FreeBSD last set (`:186`) and the inverse of the firmware state (`:296`). To see the firmware's side, a diagnostic module built for this run (not in the repository) sent `GET_GPIO_CONFIG` and `GET_GPIO_STATE` for lines 0 to 7 and printed the raw answers. It could also send one `SET_GPIO_CONFIG` for line 0 with every field chosen by hand (tags in `bcm2835_firmware.h:143-146`). Two signals showed whether the radio had power. Pin 30, the radio's RTS, is low while the radio is powered with pin 31 low (section 2c). `rpibtprobe -d /dev/cuau1` either gets an answer (name `BCM4345C0`, LMP subversion 0x6119) or times out.
+
+`service rpibt stop` ran before the series. Each trial then drove line 0 low for 0.5 s, set pin 31 high, put line 0 in the state of the table, waited 0.2 s, set pin 31 low (the order of `rpibtpower -L`), and took the reads and the probe.
+
+| # | Line 0 set by | Firmware: dir, term_en, term_pull_up, state | Pin 30 | Probe answered |
+| --- | --- | --- | --- | --- |
+| L1 | `rpibtpower -f /dev/gpioc1 -p 0 -H -I on` (output, preset high) | out, 0, 0, 1 | 0 | 5 of 5 |
+| L2 | left driven low (`rpibtpower ... off`) | out, 0, 0, 0 | 1 | 0 of 5 |
+| L3 | `gpioctl -f /dev/gpioc1 -c 0 IN` | in, 0, 0, 1 | 0 | 5 of 5 |
+| L4 | module: input, `term_en` 1, `term_pull_up` 0 (pull-down asked) | in, 1, 0, 1 | 0 | 5 of 5 |
+| L5 | module: input, `term_en` 1, `term_pull_up` 1 | in, 1, 1, 1 | 0 | 3 of 3 |
+| L6 | module: input without termination (the message of L3) | in, 0, 0, 1 | 0 | 3 of 3 |
+| L7 | module: output, state 0 | out, 0, 0, 0 | 1 | 0 of 3 |
+| L8 | as L3, held 10 s, read after 1, 5 and 10 s | state 1 in every read | 0 in every read | 3 of 3 |
+
+Pin 30 read 1 before the change in every trial. In all 29 trials of L1 to L7 `gpioctl -f /dev/gpioc1 0` returned the inverse of the firmware state.
+
+**What the run settles.**
+
+- As an input, line 0 reads high in the firmware's own view, and the radio powers up: 16 of 16 trials in L3 to L6, and the level holds for 10 s (L8).
+- Asking the firmware for a pull-down changes nothing (L4). Either the firmware or the expander ignores the termination, or something on the board pulls the net up harder than the expander's pull-down. Which of the two is **[U]**: no document read for this run names the expander part or a resistor on `BT_ON`. The explanation that fits all eight rows: the net rises whenever the expander stops driving it, and only an output driven low keeps the radio in reset.
+- The firmware state is the line's real level: 1 when driven high (the radio answers, pin 30 low), 1 as an input, 0 when driven low. `rpi_fw_gpio_pin_get` returns the inverse (`raspberrypi_gpio.c:296`), so `gpioctl` reads 0 for a line that is high. The inversion comes from FreeBSD; `rpibtpower -I` corrects for it.
+- The direction FreeBSD lists for the expander lines can differ from the firmware's. At the start of the run, shortly after a boot, `gpioctl -f /dev/gpioc1 -l` listed lines 3, 5 and 6 (`GLOBAL_RESET`, `CAM_GPIO`, `SD_PWR_ON`) as inputs, and nothing in FreeBSD had configured them. The firmware reported all three as outputs, `SD_PWR_ON` driven high. FreeBSD reads the direction once at attach and falls back to input when the message fails (`:393-404`); which of the two happened at this boot is **[U]**. The earlier finding that line 0 is an input after boot (section 2c, [hardware.md](hardware.md) section 3.2) came from that same list. Since the line reads high whenever the firmware makes it an input, and the radio was in reset after boot, the firmware most likely leaves it an output driven low. Reading the firmware's view at boot needs a reboot with `rpibt_enable="NO"` **[U]**.
+
+**What it means for `rpibtpower` and `rc.d/rpibt`.** The fix holds. An output driven low is the only off state on this board, and no command leaves the line an input. Two details rely on FreeBSD's copy instead of the firmware. `status` reads the direction with `GPIOGETCONFIG`, which returns FreeBSD's cached flags (`raspberrypi_gpio.c:186`), so before the first configure after a boot it can warn about an input the firmware drives as an output. And `-I` exists only because of the inverted read at `:296`; it would give the wrong level once FreeBSD fixes that read.
+
+**State left on the board:** as found. `rpibt` running again (patch loaded, 323 records, 6391 ms, HCI revision 0x017e, `read_bd_addr` answers), line 0 an output driven high, pin 31 an output driven low, pin 30 an input, Wi-Fi associated. The diagnostic module was unloaded and its build directory removed; no file on the board was changed.
+
 ## 3. Not run yet
 
 Run against the real radio so far: on the Pi 3 Model B, five start and stop cycles and three unattended boots on the mini UART (section 2n); on the Pi 4 with the radio on the mini UART, the patch load, `rc.d/rpibt` 5 stop and start cycles, three unattended boots and an inquiry (section 2m); on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i). Each row below is one board session still needed.
