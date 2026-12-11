@@ -1,12 +1,13 @@
 # Low Energy on FreeBSD 15.1: what the netgraph stack does with it
 
-This document records what the Bluetooth stack of FreeBSD 15.1 does with Low Energy (LE) on a link that carries standard HCI, and what it lacks. It was read on 2026-12-03 from the FreeBSD sources. Nothing here ran against the radio; the test plan in section 7 is untested.
+This document records what the Bluetooth stack of FreeBSD 15.1 does with Low Energy (LE) on a link that carries standard HCI, and what it lacks. Sections 1 to 6 are read from the FreeBSD sources. Section 9 is a scan on the Pi 4's radio; advertising, connecting and the ATT step of section 7 have not run.
 
 ## Sources and marks
 
 | Mark | Meaning |
 | --- | --- |
-| **[F]** | FreeBSD 15.1-RELEASE-p7 sources (sparse checkout of `freebsd/freebsd-src`); file and line given, paths relative to the tree root, `sys/netgraph/bluetooth` abbreviated `ngbt/` |
+| **[F]** | FreeBSD sources, branch `releng/15.1` at 15.1-RELEASE-p8 (`sys/conf/newvers.sh:53-54`). File and line given, paths relative to the tree root, `sys/netgraph/bluetooth` abbreviated `ngbt/` |
+| **[R]** | measured on the board (section 9) |
 | **[S]** | Bluetooth Core Specification, section named; the specification text was not on hand, sections are cited from memory and count as unverified until compared |
 | **[U]** | unverified: the probe that would settle it is given |
 
@@ -80,7 +81,17 @@ The return values of the three handlers are discarded (594-600). Vendor events (
 
 Also `read_le_host_support`, `write_le_host_support le_host[0|1] simultaneous_le[0|1]` (`host_controller_baseband.c:1493,1516,1950-1956`), `disconnect handle reason` (`link_control.c:864`), `read_neighbor_cache`, `read_connection_list` (`node.c:540,545`). `le_scan` indexes the reports of one event as a fixed-size array (`le.c:742-770`, `ng_hci.h:2138-2140`) although they are variable length, so the second report of an event is misread **[F]**.
 
-A session with base tools only: `le_enable enable`; scan with `le_scan -a -v -n N` or the pair `le_set_scan_param`/`le_set_scan_enable`; advertise with the five commands of the manual's example (`hccontrol.8:198-206`); connect with `le_connect`, which gives a handle; then a program opens CID 4 through `connect(2)` (section 3) and speaks ATT itself; `disconnect` ends it. Node names must read `ubt<N>hci` for libbluetooth (`lib/libbluetooth/hci.c:760-790`, findings.md) **[F]**.
+**On arm64, `le_scan`, `le_connect`, `le_add_device_to_white_list` and `le_remove_device_from_white_list` never return.** Each keeps the result of `getopt(3)` in a `char` (`le.c:633`, `949`, `828`, `887`) and loops while it is not `-1` (`le.c:649`, `985`, `837`, `896`). On arm64 `char` is unsigned, so the `-1` that ends the options is stored as 255, the test never fails and the loop calls `getopt` forever, before the command sends anything to the controller **[F]**. On the Pi 4 `hccontrol le_scan -n 1` ran for 75 minutes of CPU in state `R` until it was killed, and run again under `timeout 5` it ended by the timeout (exit 124); the scan disable that followed was answered Command Disallowed, so no scan had been started **[R]** (section 9). The other LE commands of `le.c` keep `ch` in an `int` (180, 442, 576) or take no options. On amd64, where `char` is signed, the loop ends **[U]**. Until this is fixed, a scan on a Raspberry Pi goes through `le_set_scan_param` and `le_set_scan_enable` and the result is read from `read_neighbor_cache` (section 9), and a connection through `rpibtatt(8)`'s socket path (section 7).
+
+More on `le_scan`, read from the source and not reachable on arm64 for the reason above **[F]**:
+
+- It does not set the event mask. Without `le_enable enable` first, the LE meta event stays masked and no report comes.
+- It waits for each packet with the command timeout: `net.bluetooth.hci.command_timeout`, 5 s by default, plus one (`ngbt/common/ng_bluetooth.c:48`, `hccontrol.c:158-165`, `send_recv.c:161-170`). When nothing arrives in that time, it returns an error at `le.c:706-707`, and the disable at 723-731 never runs, so the controller is left scanning. The next `le_set_scan_param` would then fail until someone sends `le_set_scan_enable disable` **[S]** Vol 4 Part E 7.8.10 **[U]**.
+- It turns duplicate filtering on (`le.c:688`); `le_set_scan_enable` turns it off (155).
+- `-n` is cast to 8 bits (`le.c:655`), so 256 becomes 0 and the loop ends at once.
+- The address type comes from `hci_addrtype2str`; RSSI is printed only with `-v` and only for a report that carries data (`le.c:758-766`).
+
+A session with base tools only: `le_enable enable`; scan with the pair `le_set_scan_param`/`le_set_scan_enable` and `read_neighbor_cache` (`le_scan` hangs on arm64, see above); advertise with the five commands of the manual's example (`hccontrol.8:198-206`); connect with `le_connect`, which gives a handle; then a program opens CID 4 through `connect(2)` (section 3) and speaks ATT itself; `disconnect` ends it. Node names must read `ubt<N>hci` for libbluetooth (`lib/libbluetooth/hci.c:760-790`, findings.md) **[F]**.
 
 **GATT, HOGP.** No GATT client or server, no ATT parser, no SMP in `usr.sbin/bluetooth`, `usr.bin/bluetooth`, `lib/libbluetooth` (search for `gatt`, `hogp`, `att`: only `bdaddr_type`/`cid` initialisers). `bthidd`, `btpand` and `rfcomm_sppd` set `l2cap_bdaddr_type = BDADDR_BREDR`, `l2cap_cid = 0` (`bthidd/client.c:238-239`, `server.c:97-98`; `btpand/client.c:70-71`, `server.c:108-109`): classic HID and PAN only. `l2control` uses the raw L2CAP socket with BR/EDR only (`ngbt/socket/ng_btsocket_l2cap_raw.c:1220,1262`). `libsdp` was not in the checkout; SDP is a BR/EDR service in any case. No HID-over-GATT anywhere **[F]**.
 
@@ -88,7 +99,7 @@ A session with base tools only: `le_enable enable`; scan with `le_scan -a -v -n 
 
 | Capability | Present in 15.1 | Missing |
 | --- | --- | --- |
-| Scan, passive or active, see address, type, data | `le_scan`, neighbour cache (`ng_hci_evnt.c:379-469`) | event type and RSSI kept properly; second report per event decoded (`le.c:742-770`) |
+| Scan, passive or active, see address, type, data | `le_set_scan_param`/`le_set_scan_enable`, neighbour cache (`ng_hci_evnt.c:379-469`); `le_scan` on amd64 only | `le_scan` and `le_connect` on arm64 (`le.c:633`, `949`); event type and RSSI kept properly; second report per event decoded (`le.c:742-770`) |
 | Advertise (connectable, scan response, name, UUID16 list) | five `hccontrol` commands (`le.c:436-566`) | any data type but name, flags, UUID16; extended advertising; a host-side server to accept the connection |
 | Connect as central, raw ATT PDUs | `le_connect`, `connect(2)` with CID 4 (`ng_btsocket_l2cap.c:2182-2191`) | connection parameters as options (`ng_hci_ulpi.c:618-640` fixed), parameter update handling (`ng_l2cap_evnt.c:360-375`) |
 | Accept a connection as peripheral | HCI event creates a connection (`ng_hci_evnt.c:520-561`) | ATT server socket (`listen` needs a PSM, 2498-2502); LE bind |
@@ -98,7 +109,7 @@ A session with base tools only: `le_enable enable`; scan with `le_scan -a -v -n 
 | HOGP (HID over GATT) | none | GATT client, SMP bonding, HID report mapping; `bthidd` is BR/EDR only |
 | LE credit-based channels | none | all of it (`ng_l2cap.h:308-319`) |
 | LE Data Length, 2M PHY, extended advertising, ISO | opcodes 0x23/0x24/0x60 defined, not processed (`ng_hci_cmds.c:817-868`) | events (sub-event 0x07, 0x0a and later freed), no tool |
-| Own LE buffer credits | shared with ACL (`ng_hci_misc.c:289-290`) | LE Read Buffer Size handling (`ng_hci_cmds.c:824`) **[U]** if the chip needs it |
+| Own LE buffer credits | shared with ACL (`ng_hci_misc.c:289-290`) | LE Read Buffer Size handling (`ng_hci_cmds.c:824`); the Pi 4's chip has its own LE buffers, 251 bytes times 7, against 1021 times 8 for ACL **[R]** (section 9) |
 
 ## 6. What LE adds to the transport's contract
 
@@ -158,4 +169,29 @@ Expected: `channel:    ATT (CID 4) open`, `mtu:        client 23, server N, in u
 
 ## 8. Unverified list
 
-1. LE buffer length of the chip, shared or separate (section 1). 2. PB 0 on LE ACL accepted by a dual-mode chip (section 2). 3. Whether the chip emits any ISO packet or enhanced events with the LE mask 0x1f. 4. The NULL dereference at `ng_hci_evnt.c:972`. 5. Order of `LP_ConnectInd` reply against the HCI state for a raw-initiated connection (`ng_hci_evnt.c:520-561` and `ng_l2cap_llpi.c:207-282`). 6. Every output of section 7. 7. Section numbers marked **[S]**. 8. `rpibtatt` builds against FreeBSD's `<bluetooth.h>` and runs (section 7).
+1. What the chip does with an LE ACL packet longer than its LE buffer length or with an eighth packet in flight (section 9 shows the buffers are separate). 2. PB 0 on LE ACL accepted by a dual-mode chip (section 2). 3. Whether the chip emits any ISO packet or enhanced events with the LE mask 0x1f. 4. The NULL dereference at `ng_hci_evnt.c:972`. 5. Order of `LP_ConnectInd` reply against the HCI state for a raw-initiated connection (`ng_hci_evnt.c:520-561` and `ng_l2cap_llpi.c:207-282`). 6. Every output of section 7 except the reads and the scan of section 9. 7. Section numbers marked **[S]**. 8. `rpibtatt` builds against FreeBSD's `<bluetooth.h>` and runs (section 7).
+
+## 9. Board run: reads and a scan on the Pi 4
+
+Pi 4 Model B, FreeBSD 15.1-RELEASE-p7 GENERIC, the radio on the mini UART as left by [testing.md](testing.md) section 2m: `rc.d/rpibt` running, node `ubt8hci`, patch loaded at boot. Base `hccontrol` only. Advertisers were whatever was in range; their addresses are not recorded. Measured **[R]**.
+
+| # | Command | Result |
+| --- | --- | --- |
+| L1 | `read_le_host_support` | `LE Host support: 00`, `Simultaneous LE Host : 00`; left at 0; the scan in L7 works without it |
+| L2 | `le_read_local_supported_features` | `0x3f 00 00 0x8 ...`: LE Encryption, Connection Parameters Request, Extended Reject Indication, peripheral-initiated Features Exchange, LE Ping, LE Data Packet Length Extension, Remote Public Key Validation. No 2M PHY, Coded PHY or extended advertising |
+| L3 | `le_read_supported_states` | `3ffffffffff` |
+| L4 | `read_buffer_size`, `le_read_buffer_size`, `le_read_buffer_size -v 2` | ACL 1021 bytes times 8, SCO 64 times 1; LE 251 bytes times 7; v2 `Unknown HCI command [0x1]` |
+| L5 | `le_read_white_list_size`, `le_read_advertising_channel_tx_power`, `le_rand` | 128; 12 dBm; a random value |
+| L6 | `le_scan -n 1`, before `le_enable` | never returned: 75 min of CPU in state `R` until killed; under `timeout 5` ended by the timeout, exit 124. `le_set_scan_enable disable` right after: `Command disallowed [0xc]`, so no scan was running (section 4) |
+| L7 | `le_enable enable`, `le_set_scan_param passive 100 50 public all`, `le_set_scan_enable enable`, 10 s, `le_set_scan_enable disable`, `read_neighbor_cache` | each command answered, `LE Scan: Enabled`, `LE Scan: Disabled`; neighbour cache empty before, 22 entries after: 22 advertisers seen through `ng_hci`'s own report handling (`ng_hci_evnt.c:379-469`) |
+| L8 | `le_enable disable`, `read_bd_addr` | `LE disabled`, address read; the stack kept running throughout |
+
+**What the run settles.**
+
+- The netgraph stack on GENERIC passes LE commands, Command Complete and the advertising report: a passive scan from userland works on 15.1 with base tools, by the command pair and the neighbour cache (L7).
+- `hccontrol le_scan` cannot be used on arm64; it spins before sending anything (L6, section 4). The same source defect is in `le_connect` and the two white list edits; those were not run.
+- The chip keeps LE buffers apart from the ACL ones: 251 bytes times 7 against 1021 times 8 (L4). ng_hci gives LE links the ACL size and count (section 1), so on an LE connection it could hand the controller a fragment of up to 1021 bytes and eight packets in flight. No LE connection has run, so what the chip does then is **[U]**: probe with `rpibtatt` and a peer that sends long notifications.
+- LE Read Buffer Size v2 is not in this controller (L4); version 1 is what applies.
+- The scan needs `le_enable enable` (the LE meta bit, section 4); the LE host support bit stays 0 and does not matter for it.
+
+**State left on the board:** as found. `rpibt` running, LE meta bit cleared again (`le_enable disable` writes the default mask), LE host support 0, scanning off, no `hccontrol` left running, no file changed.
