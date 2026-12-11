@@ -150,6 +150,38 @@ held low.
 GPIO controller of that pin.
 The default is
 .Pa /dev/gpioc0 .
+.It Va rpibt_flow
+.Dq YES
+for hardware flow control on the radio's tty: the mini UART with
+.Pa patches/uart_dev_mu.diff
+(a kernel built with it, or
+.Xr rpibtmu 4 )
+and pins 30 and 31 in alt5
+.Pq Pa dts/rpibt-miniuart.dtso .
+Start sets
+.Dv CRTSCTS
+in the tty's initial-state and lock-state devices
+(the
+.Pa .init
+and
+.Pa .lock
+devices of
+.Va rpibt_tty ,
+see
+.Xr uart 4 )
+before the radio is powered, so that every open has it and the tools,
+which clear it, cannot.
+Stop and a failed start clear it again.
+The UART then drives RTS: a set
+.Va rpibt_rts_pin
+and
+.Fl L
+in
+.Va rpibt_power_flags
+are ignored, with one warning at start.
+Change it only while the service is stopped.
+The default is
+.Dq NO .
 .It Va rpibt_rx_quiet
 .Dq YES
 on the mini UART route with
@@ -290,6 +322,9 @@ rpibt_rx_quiet="YES"
 .Pp
 The radio answers on the mini UART only with RTS held low, hence
 .Va rpibt_rts_pin .
+With the patched mini UART driver, replace that line with
+.Dl rpibt_flow=\(dqYES\(dq
+and the UART drives RTS and obeys CTS (not run yet).
 The route also needs two lines in
 .Pa /boot/loader.conf :
 .Bd -literal -offset indent
@@ -312,6 +347,8 @@ hccontrol -n ubt8hci read_bd_addr
 .Xr ng_h4 4 ,
 .Xr rpi5bt 4 ,
 .Xr rpibtaux 4 ,
+.Xr rpibtmu 4 ,
+.Xr uart 4 ,
 .Xr rc.conf 5 ,
 .Xr hccontrol 8 ,
 .Xr rpibtattach 8 ,

@@ -63,24 +63,8 @@ The first attach after
 creates no tty: the name of the old one is still in use within that call.
 The detach and attach that follow create it.
 .Sh SYSCTL VARIABLES
-Both are test switches, off by default, and not part of the patch.
+A test switch, off by default, and not part of the patch.
 .Bl -tag -width "hw.rpibtmu.txdone"
-.It Va hw.rpibtmu.flow
-Bits 2 to 7 of
-.Li AUX_MU_CNTL_REG
-(receive auto flow on RTS, transmit auto flow on CTS, RTS level, RTS and
-CTS assert levels), ORed in where the driver turns the UART on.
-A value takes effect at the next open or speed change; other bits are
-refused.
-The flow lines reach the radio only with pins 30 and 31 in alt5, set by hand
-through
-.Va dev.gpio.0.pin.N.function ,
-and with
-.Va rpibt_rts_pin
-empty, so that
-.Xr rpibtpower 8
-leaves pin 31 alone.
-With the radio of a Zero 2 W, only 0xcc works (both lines asserted low).
 .It Va hw.rpibtmu.txdone
 Set to 1, the interrupt handler reports the transmitter idle only once the
 transmit FIFO is empty and its last bit is out
@@ -102,6 +86,26 @@ drain still waits for it.
 Without the patch the handler waits for the shift register too and takes
 the transmit interrupt again and again while the last byte of each batch
 goes out.
+.Sh FLOW CONTROL
+.Dv CRTSCTS
+on the tty
+.Pq Ql stty -f /dev/cuau1.init crtscts ,
+or
+.Va rpibt_flow
+in
+.Xr rpibt 8
+turns on RTS and CTS auto flow control, both lines asserted low
+.Li ( AUX_MU_CNTL_REG
+0xcc); attach prints
+.Dq RTS iflow, CTS oflow .
+With the radio of a Zero 2 W only this setting of the two level bits
+worked.
+While the tty is open without
+.Dv CRTSCTS ,
+RTS is held asserted; while it is closed, RTS is released (high).
+The lines reach the radio only with pins 30 and 31 in alt5, as
+.Pa dts/rpibt-miniuart.dtso
+sets them.
 .Sh FILES
 .Bl -tag -width "driver/rpibtmu/rpibtmu.ko" -compact
 .It Pa driver/rpibtmu/rpibtmu.ko
@@ -138,6 +142,7 @@ GENERIC and
 run there with the radio on the mini UART: patch load, stack cycles and
 .Xr l2ping 8
 to a phone, 20 of 20.
-Part 3 of the patch (transmitter idle on an empty FIFO) is type-checked
-against the 15.1 headers only and has not run on a board.
+Parts 3 and 4 of the patch (transmitter idle on an empty FIFO, flow
+control) are type-checked against the 15.1 headers only and have not run
+on a board.
 Not run on a Pi 4.

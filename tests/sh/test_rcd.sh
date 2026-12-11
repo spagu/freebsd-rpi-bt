@@ -5,8 +5,8 @@
 #
 # rc.d/rpibt under a fake rc.subr.  The script is copied and its one
 # ". /etc/rc.subr" line points at the fake (rc.d/rpibt itself is not
-# changed).  rpibtpower, rpibtfw, rpibtattach, service, ngctl and sysctl
-# are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
+# changed).  rpibtpower, rpibtfw, rpibtattach, service, ngctl, sysctl and
+# stty are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
 # work directory makes a stub fail.  Everything goes into one ordered log,
 # except "sysctl -n OID": it prints the file oid.OID, fails without one,
 # and is logged to $WORK/reads.
@@ -20,7 +20,8 @@ LOG=$WORK/log
 FW=/usr/local/share/rpibt/firmware
 
 toolbox "$BIN" sed cat rm
-for c in rpibtpower rpibtfw rpibtattach service ngctl sysctl; do
+[ -z "${SHCOVER_DIR:-}" ] || toolbox "$BIN" bash
+for c in rpibtpower rpibtfw rpibtattach service ngctl sysctl stty; do
 	cat > "$BIN/$c" <<STUB
 #!/bin/sh
 if [ "$c \$1" = "sysctl -n" ]; then
@@ -66,11 +67,23 @@ conf() {
 	for kv in "$@"; do echo "$kv" >> "$WORK/rc.conf"; done
 }
 
-# runRc action: sets rc, OUT; $LOG holds what ran, in order.
+# runRc action: sets rc, OUT; $LOG holds what ran, in order.  With
+# SHCOVER_DIR set (shcover.sh) the script runs under bash --posix -x and
+# its trace goes there.
+runCount=0
 runRc() {
 	: > "$LOG"
 	OUT=$WORK/out
-	env PATH="$BIN" RC_CONF="$WORK/rc.conf" /bin/sh "$WORK/rpibt" "$@" >"$OUT" 2>&1
+	runCount=$((runCount + 1))
+	if [ -n "${SHCOVER_DIR:-}" ]; then
+		T=$SHCOVER_DIR/trace.$$.rcd.$runCount
+		env T="$T" PS4='@@${BASH_SOURCE[0]}:${LINENO}@@ ' PATH="$BIN" \
+		    RC_CONF="$WORK/rc.conf" /bin/sh -c \
+		    'exec 9>> "$T"; BASH_XTRACEFD=9; export BASH_XTRACEFD; exec bash --posix -x "$@"' \
+		    x "$WORK/rpibt" "$@" >"$OUT" 2>&1
+	else
+		env PATH="$BIN" RC_CONF="$WORK/rc.conf" /bin/sh "$WORK/rpibt" "$@" >"$OUT" 2>&1
+	fi
 	rc=$?
 }
 
@@ -325,4 +338,81 @@ expectEq "pin guard: no read without a unit" "" "$(cat "$WORK/reads" 2>/dev/null
 reset; conf rpibt_power_pin=
 runRc start
 expectEq "pin guard: no read without a power pin" "" "$(cat "$WORK/reads" 2>/dev/null)"
+
+# Flow control route: CRTSCTS locked on the tty while started, the RTS pin
+# and -L left to the UART with one warning, everything undone at the end.
+FLOWON="stty -f /dev/cuau1.init crtscts
+stty -f /dev/cuau1.lock crtscts"
+FLOWOFF="stty -f /dev/cuau1.lock -crtscts
+stty -f /dev/cuau1.init -crtscts"
+FW1M="rpibtfw -d /dev/cuau1 -s 115200 -D $FW -S auto"
+ATTM="rpibtattach -d /dev/cuau1 -s 115200 -n ubt8 -p /var/run/rpibt.pid"
+IGNORED="warn: rpibt: rpibt_flow: the UART drives RTS; rpibt_rts_pin and -L ignored"
+PI4="rpibtpower -f /dev/gpioc1 -p 0 -H -I"
+flowConf() {
+	conf rpibt_flow=YES rpibt_tty=/dev/cuau1 rpibt_gpio_device=/dev/gpioc1 \
+	    rpibt_power_pin=0 "$@"
+}
+
+reset; flowConf "rpibt_power_flags=\"-H -I -L\"" rpibt_rts_pin=31
+runRc start
+expectStatus "flow: start" 0 "$rc"
+expectEq "flow: one warning, CRTSCTS locked first, no RTS pin or -L" "$(lines \
+    "$IGNORED" "$FLOWON" "$PI4 cycle" "$FW1M" "$ATTM" \
+    "ngctl info ubt8hci:" "service bluetooth onestart ubt8" \
+    "info: rpibt: ubt8 is up")" "$(cat "$LOG")"
+
+reset; flowConf "rpibt_power_flags=\"-L\""
+runRc start
+expectIn "flow: -L alone is warned about" "$LOG" "$IGNORED"
+expectIn "flow: -L alone dropped" "$LOG" "rpibtpower -f /dev/gpioc1 -p 0 cycle"
+
+reset; flowConf "rpibt_power_flags=\"-H -I\""
+runRc start
+expectNotIn "flow: nothing to ignore, no warning" "$LOG" "warn:"
+expectIn "flow: flags kept" "$LOG" "$PI4 cycle"
+
+reset; flowConf "rpibt_power_flags=\"-H -I\"" rpibt_speed=921600
+runRc start
+expectEq "flow: speed check still first" \
+    "rpibtfw -c -d /dev/cuau1 -s 921600" "$(head -n 1 "$LOG")"
+
+reset; flowConf "rpibt_power_flags=\"-H -I\""
+: > "$WORK/fail.rpibtfw"
+runRc start
+expectStatus "flow: patch stage fails" 1 "$rc"
+expectEq "flow: failed start powers off, then clears CRTSCTS" "$(lines \
+    "$FLOWON" "$PI4 cycle" "$FW1M" "warn: rpibt: stage patch failed" \
+    "$PI4 off" "$FLOWOFF")" "$(cat "$LOG")"
+
+reset; flowConf "rpibt_power_flags=\"-H -I\""
+: > "$WORK/fail.stty.crtscts"
+runRc start
+expectStatus "flow: stty refused" 1 "$rc"
+expectEq "flow: stty refused, nothing powered" "$(lines \
+    "stty -f /dev/cuau1.init crtscts" "warn: rpibt: stage flow failed" \
+    "$PI4 off" "$FLOWOFF")" "$(cat "$LOG")"
+
+reset; flowConf "rpibt_power_flags=\"-H -I -L\"" rpibt_rts_pin=31
+: > "$WORK/running"
+runRc stop
+expectStatus "flow: stop" 0 "$rc"
+expectEq "flow: stop without a warning, CRTSCTS cleared last" "$(lines \
+    "service bluetooth onestop ubt8" "kill -TERM 4242" "wait_for_pids 4242" \
+    "$PI4 off" "$FLOWOFF")" "$(cat "$LOG")"
+
+reset; flowConf rpibt_rx_quiet=YES
+: > "$WORK/fail.sysctl"
+: > "$WORK/fail.stty"
+runRc stop
+expectStatus "flow: stop with the radio left powered fails" 1 "$rc"
+expectEq "flow: CRTSCTS cleared all the same, stty errors ignored" "$(lines \
+    "service bluetooth onestop ubt8" "sysctl hw.rpibtaux.quiet=1" \
+    "warn: rpibt: receiver not quieted, radio left powered" \
+    "$FLOWOFF")" "$(cat "$LOG")"
+
+reset; conf
+runRc start
+runRc stop
+expectNotIn "flow off by default: no stty" "$LOG" stty
 finish

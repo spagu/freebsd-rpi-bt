@@ -48,14 +48,10 @@
  * this devclass would ask for ttyu0, the console's name.  With unit 1 the
  * device is /dev/cuau1, as the built-in uart1 was.
  *
- * Test only: hw.rpibtmu.flow holds bits 2-7 of AUX_MU_CNTL_REG (receive
- * auto flow on RTS, transmit auto flow on CTS, RTS level, RTS and CTS
- * assert levels; BCM2835 ARM Peripherals 2.2.2).  The Makefile ORs it
- * into the two writes that turn the UART back on (uart_mu_param() and
- * uart_mu_bus_ungrab()), so a value takes effect at the next open or
- * speed change.  0, the default, leaves the driver as the patch has it.
- * Pins 30 and 31 must be muxed to alt5 by hand for the bits to reach
- * the radio.
+ * Hardware flow control is part 4 of the patch: CRTSCTS on the tty
+ * (stty crtscts, or rc.d/rpibt with rpibt_flow) turns on RTS and CTS
+ * auto flow, both asserted low.  The lines reach the radio only with
+ * pins 30 and 31 in alt5 (dts/rpibt-miniuart.dtso).
  *
  * Test only: hw.rpibtmu.txdone set to 1 undoes part 3 of the patch in
  * uart_mu_bus_ipend(): the transmitter is reported idle on
@@ -68,9 +64,6 @@
 #include <sys/kernel.h>
 #include <sys/sysctl.h>
 
-#define	RPIBTMU_FLOW_MASK	0xfcU
-
-static u_int rpibtmuFlow;
 static int rpibtmuTxDone;
 
 /* STAT bit uart_mu_bus_ipend() waits for; STAT_* come from the file below. */
@@ -80,27 +73,8 @@ static int rpibtmuTxDone;
 
 #include <sys/module.h>
 
-static int
-rpibtmuFlowSysctl(SYSCTL_HANDLER_ARGS)
-{
-	u_int val;
-	int err;
-
-	val = rpibtmuFlow;
-	err = sysctl_handle_int(oidp, &val, 0, req);
-	if (err != 0 || req->newptr == NULL)
-		return (err);
-	if ((val & ~RPIBTMU_FLOW_MASK) != 0)
-		return (EINVAL);
-	rpibtmuFlow = val;
-	return (0);
-}
-
 static SYSCTL_NODE(_hw, OID_AUTO, rpibtmu, CTLFLAG_RW | CTLFLAG_MPSAFE, 0,
     "rpibtmu test driver");
-SYSCTL_PROC(_hw_rpibtmu, OID_AUTO, flow,
-    CTLTYPE_UINT | CTLFLAG_RW | CTLFLAG_MPSAFE, NULL, 0, rpibtmuFlowSysctl,
-    "IU", "AUX_MU_CNTL bits 2-7 ORed in at the next open (test only)");
 SYSCTL_INT(_hw_rpibtmu, OID_AUTO, txdone, CTLFLAG_RW, &rpibtmuTxDone, 0,
     "Transmitter idle on STAT bit 9 instead of bit 8, as unpatched "
     "(test only)");

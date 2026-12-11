@@ -31,6 +31,7 @@
 #   sh/test_bt_*.sh,     the on-board test scripts tools/*-test.sh on stub commands
 #   sh/test_radio_test*.sh  (bt-stubs.sh, radio-stubs.sh); make coverage adds their
 #                        line coverage (shcover.sh, needs bash)
+#   sh/test_rcd.sh       rc.d/rpibt under a fake rc.subr, in the same coverage
 #   test_rpi5btrule      driver/rpi5bt/rpi5btrule.c, rpi5btregs.c (Pi 5 UART module)
 #
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
@@ -94,10 +95,10 @@ HDRS =		testlib.h sha256.h fakeradio.h wraps.h testrig.h
 # The on-board test scripts: shell tests and the scripts they run (shcover.sh).
 BTTESTS =	sh/test_bt_fw.sh sh/test_bt_stack.sh sh/test_bt_link.sh \
 		sh/test_bt_le.sh sh/test_bt_coex.sh \
-		sh/test_radio_test.sh sh/test_radio_test_fail.sh
+		sh/test_radio_test.sh sh/test_radio_test_fail.sh sh/test_rcd.sh
 BTSCRIPTS =	$(TOOLDIR)/bt-test-lib.sh $(TOOLDIR)/fw-test.sh $(TOOLDIR)/stack-test.sh \
 		$(TOOLDIR)/link-test.sh $(TOOLDIR)/le-test.sh $(TOOLDIR)/coex-test.sh \
-		$(TOOLDIR)/radio-test.sh $(TOOLDIR)/radio-test-lib.sh
+		$(TOOLDIR)/radio-test.sh $(TOOLDIR)/radio-test-lib.sh $(ROOT)/rc.d/rpibt
 
 all: $(ALL)
 
