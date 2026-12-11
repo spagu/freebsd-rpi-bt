@@ -63,34 +63,49 @@ The first attach after
 creates no tty: the name of the old one is still in use within that call.
 The detach and attach that follow create it.
 .Sh SYSCTL VARIABLES
-Both are test switches, off by default, and not part of the patch.
-.Bl -tag -width "hw.rpibtmu.txempty"
-.It Va hw.rpibtmu.flow
-Bits 2 to 7 of
-.Li AUX_MU_CNTL_REG
-(receive auto flow on RTS, transmit auto flow on CTS, RTS level, RTS and
-CTS assert levels), ORed in where the driver turns the UART on.
-A value takes effect at the next open or speed change; other bits are
-refused.
-The flow lines reach the radio only with pins 30 and 31 in alt5, set by hand
-through
-.Va dev.gpio.0.pin.N.function ,
-and with
-.Va rpibt_rts_pin
-empty, so that
-.Xr rpibtpower 8
-leaves pin 31 alone.
-With the radio of a Zero 2 W, only 0xcc works (both lines asserted low).
-.It Va hw.rpibtmu.txempty
-Set to 1, the interrupt handler reports the transmitter idle on
-.Li LSR_TXEMPTY
-instead of
-.Li LSR_TXIDLE :
-the change withdrawn from the patch.
+A test switch, off by default, and not part of the patch.
+.Bl -tag -width "hw.rpibtmu.txdone"
+.It Va hw.rpibtmu.txdone
+Set to 1, the interrupt handler reports the transmitter idle only once the
+transmit FIFO is empty and its last bit is out
+.Li ( AUX_MU_STAT_REG
+bit 9), as the driver without the patch does.
+The default 0 is part 3 of the patch: idle as soon as the FIFO is empty
+(bit 8).
 Read at every interrupt.
-With it an ACL link to a peer stops carrying data, with flow control or
-without.
 .El
+.Sh TRANSMIT
+The interrupt handler tells
+.Xr uart 4
+that the transmitter is idle when the transmit FIFO is empty, so the next
+batch of up to 8 bytes fits.
+The
+.Li txbusy
+method stays true until the last bit has left the shift register, so a
+drain still waits for it.
+Without the patch the handler waits for the shift register too and takes
+the transmit interrupt again and again while the last byte of each batch
+goes out.
+.Sh FLOW CONTROL
+.Dv CRTSCTS
+on the tty
+.Pq Ql stty -f /dev/cuau1.init crtscts ,
+or
+.Va rpibt_flow
+in
+.Xr rpibt 8
+turns on RTS and CTS auto flow control, both lines asserted low
+.Li ( AUX_MU_CNTL_REG
+0xcc); attach prints
+.Dq RTS iflow, CTS oflow .
+With the radio of a Zero 2 W only this setting of the two level bits
+worked.
+While the tty is open without
+.Dv CRTSCTS ,
+RTS is held asserted; while it is closed, RTS is released (high).
+The lines reach the radio only with pins 30 and 31 in alt5, as
+.Pa dts/rpibt-miniuart.dtso
+sets them.
 .Sh FILES
 .Bl -tag -width "driver/rpibtmu/rpibtmu.ko" -compact
 .It Pa driver/rpibtmu/rpibtmu.ko
@@ -127,4 +142,7 @@ GENERIC and
 run there with the radio on the mini UART: patch load, stack cycles and
 .Xr l2ping 8
 to a phone, 20 of 20.
+Parts 3 and 4 of the patch (transmitter idle on an empty FIFO, flow
+control) are type-checked against the 15.1 headers only and have not run
+on a board.
 Not run on a Pi 4.

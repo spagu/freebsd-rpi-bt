@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: BSD-2-Clause
 //
 // rpibt-miniuart: put the radio of a Zero 2 W or Pi 4 on the mini UART
-// (uart1, serial@7e215040, GPIO 32/33 alt5) and keep the PL011 (uart0) as
-// the console on GPIO 14/15. Route A of docs/hardware.md, section 5.
+// (uart1, serial@7e215040: TXD1 on GPIO 32, RXD1 on 33, CTS1 on 30, RTS1
+// on 31, all alt5) and keep the PL011 (uart0) as the console on GPIO
+// 14/15. Route A of docs/hardware.md, section 5.
 //
-// The firmware's own miniuart-bt overlay does the same, but it is not on
-// every boot partition; this one is self-contained and differs in two
-// points:
-//   - pins 30/31 (CTS/RTS) are left alone: FreeBSD's uart_mu does no flow
-//     control, and rpibtpower -r 31 drives the radio's CTS input as a GPIO;
-//   - bt_pins (GPIO 43, the 32 kHz clock on the Zero 2 W) moves with the
-//     radio to the mini UART instead of being emptied.
+// The firmware's own miniuart-bt overlay does much the same, but it is
+// not on every boot partition; this one is self-contained, and bt_pins
+// (GPIO 43, the 32 kHz clock on the Zero 2 W) moves with the radio to the
+// mini UART instead of being emptied.
+//
+// Flow control: GENERIC's uart_mu does none. With it, set rpibt_rts_pin
+// (rpibt(8)): rpibtpower then takes pin 31 back as a GPIO and holds the
+// radio's CTS low itself, and CTS on pin 30 is ignored. With
+// patches/uart_dev_mu.diff (a kernel built with it, or rpibtmu(4)) set
+// rpibt_flow="YES" instead: the UART drives RTS and obeys CTS.
 //
 // FreeBSD's uart_mu derives the baud divisor from a fixed 250 MHz core
 // clock (dev/uart/uart_dev_mu.c, CPU_CLOCK), so config.txt also needs
@@ -75,7 +79,7 @@
 		};
 	};
 
-	/* Mini UART: TXD1 on 32, RXD1 on 33 (alt5), plus the clock pin. */
+	/* Mini UART: CTS1, RTS1, TXD1, RXD1 on 30-33 (alt5), and bt_pins. */
 	fragment@3 {
 		target = <&uart1>;
 		__overlay__ {
@@ -89,9 +93,10 @@
 		target = <&gpio>;
 		__overlay__ {
 			rpibt_uart1_pins: rpibt_uart1_pins {
-				brcm,pins = <32 33>;
+				brcm,pins = <30 31 32 33>;
 				brcm,function = <2>;	/* alt5 */
-				brcm,pull = <0 2>;	/* none on TX, up on RX */
+				/* up on CTS and RX, none on RTS and TX */
+				brcm,pull = <2 0 0 2>;
 			};
 		};
 	};

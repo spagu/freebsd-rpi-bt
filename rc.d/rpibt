@@ -20,6 +20,12 @@
 #   rpibt_power_flags      extra rpibtpower flags, "-H -I" on the Pi 4
 #   rpibt_rts_pin          SoC pin held low while powered; empty = none
 #   rpibt_rts_gpio_device  GPIO controller of that pin
+#   rpibt_flow             YES = hardware flow control on the tty (mini UART
+#                          with patches/uart_dev_mu.diff, pins 30/31 in
+#                          alt5): CRTSCTS set in its .init and .lock
+#                          devices while started; the UART drives RTS, so
+#                          rpibt_rts_pin and -L in rpibt_power_flags are
+#                          ignored with one warning.  Default NO
 #   rpibt_rx_quiet         YES on the mini UART route with rpibtaux.ko
 #                          loaded: before each power-off or power cycle,
 #                          turn the closed tty's receiver off (sysctl
@@ -59,6 +65,7 @@ load_rc_config $name
 : ${rpibt_power_flags:=""}
 : ${rpibt_rts_pin:=""}
 : ${rpibt_rts_gpio_device:="/dev/gpioc0"}
+: ${rpibt_flow:="NO"}
 : ${rpibt_rx_quiet:="NO"}
 : ${rpibt_firmware_dir:="/usr/local/share/rpibt/firmware"}
 : ${rpibt_firmware_file:=""}
@@ -76,8 +83,33 @@ rpibt_svcj="NO"
 # power line is driven off after every failure, whether or not the power
 # stage ran: off is an output driven low, and a line left as found may be
 # an input, which on the Pi 4 lets the radio power up (docs/hardware.md).
+didFlow=0
 didAttach=0
 didStack=0
+
+# rpibt_flow_conf [quiet]: with rpibt_flow the UART drives RTS, so drop
+# the RTS pin and -L (which needs one) from what rpibtpower gets; one
+# warning when either was set, unless quiet.
+rpibt_flow_conf()
+{
+	local f flags="" dropped=0
+
+	checkyesno rpibt_flow || return 0
+	for f in ${rpibt_power_flags}; do
+		if [ "${f}" = "-L" ]; then
+			dropped=1
+		else
+			flags="${flags:+${flags} }${f}"
+		fi
+	done
+	[ -z "${rpibt_rts_pin}" ] || dropped=1
+	if [ "${dropped}" -eq 1 ] && [ -z "$1" ]; then
+		warn "rpibt: rpibt_flow: the UART drives RTS;" \
+		    "rpibt_rts_pin and -L ignored"
+	fi
+	rpibt_rts_pin=""
+	rpibt_power_flags="${flags}"
+}
 
 # rpibt_pin_guard: refuse a power pin that the firmware gave to another
 # block.  bcm2835_gpio names the function of each SoC pin in
@@ -88,15 +120,15 @@ didStack=0
 # checked; neither is a pin that is no number.
 rpibt_pin_guard()
 {
-	local unit func
+	local unit oid func
 
 	[ -n "${rpibt_power_pin}" ] || return 0
 	unit=${rpibt_gpio_device##*/gpioc}
 	case ${unit}${rpibt_power_pin} in
 	*[!0-9]*) return 0 ;;
 	esac
-	func=$(sysctl -n "dev.gpio.${unit}.pin.${rpibt_power_pin}.function" \
-	    2>/dev/null) || return 0
+	oid="dev.gpio.${unit}.pin.${rpibt_power_pin}.function"
+	func=$(sysctl -n "${oid}" 2>/dev/null) || return 0
 	case ${func} in
 	alt*)
 		warn "rpibt: ${rpibt_gpio_device} pin ${rpibt_power_pin}" \
@@ -145,6 +177,23 @@ rpibt_power_off()
 		return 1
 	fi
 	rpibt_power off
+}
+
+# rpibt_stage_flow: CRTSCTS in the tty's initial and lock state (tty(4)):
+# every open starts with it, and the tools, which clear it, cannot.
+rpibt_stage_flow()
+{
+	didFlow=1
+	stty -f "${rpibt_tty}.init" crtscts &&
+	    stty -f "${rpibt_tty}.lock" crtscts
+}
+
+# rpibt_flow_off: undo rpibt_stage_flow, lock first; best effort.
+rpibt_flow_off()
+{
+	stty -f "${rpibt_tty}.lock" -crtscts 2>/dev/null
+	stty -f "${rpibt_tty}.init" -crtscts 2>/dev/null
+	return 0
 }
 
 # rpibt_stage_power: power cycle the radio, the receiver quieted first.
@@ -213,14 +262,16 @@ rpibt_attach_stop()
 }
 
 # rpibt_unwind: undo the stages that ran, last first, then drive the power
-# line off (an output, low) in every case, unless rpibt_power_off keeps it.
+# line off (an output, low) in every case, unless rpibt_power_off keeps it,
+# and clear the flow control of the tty.
 rpibt_unwind()
 {
 	[ "${didStack}" -eq 0 ] || service bluetooth onestop "${rpibt_node}" \
 	    >/dev/null 2>&1
 	[ "${didAttach}" -eq 0 ] || rpibt_attach_stop
 	rpibt_power_off
-	didStack=0 didAttach=0
+	[ "${didFlow}" -eq 0 ] || rpibt_flow_off
+	didStack=0 didAttach=0 didFlow=0
 }
 
 # rpibt_start: run the stages in order; the first failure names itself,
@@ -233,6 +284,8 @@ rpibt_start()
 		warn "rpibt: already running"
 		return 1
 	fi
+	rpibt_flow_conf
+	! checkyesno rpibt_flow || stages="flow ${stages}"
 	# Checked before anything runs, so a refused pin is never touched.
 	rpibt_pin_guard || return 1
 	# The speed check needs no radio: it runs before the power cycle, and
@@ -250,12 +303,17 @@ rpibt_start()
 
 # rpibt_stop: reverse of start, safe to run when nothing is up; ends with
 # the power line an output driven low (see rpibt_power_off for the one
-# exception).
+# exception) and, with rpibt_flow, the tty's flow control cleared.
 rpibt_stop()
 {
+	local rc=0
+
+	rpibt_flow_conf quiet
 	service bluetooth onestop "${rpibt_node}" >/dev/null 2>&1
 	rpibt_attach_stop
-	rpibt_power_off
+	rpibt_power_off || rc=1
+	! checkyesno rpibt_flow || rpibt_flow_off
+	return ${rc}
 }
 
 # rpibt_status: pid of rpibtattach and the counters of the h4 node.

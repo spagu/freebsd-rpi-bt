@@ -91,7 +91,7 @@ A monorepo.
 
 | Directory | Contents |
 | --- | --- |
-| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer; `rpibtmu`, the mini UART driver with `patches/uart_dev_mu.diff` for testing that patch on GENERIC, with test switches for hardware flow control ([rpibtmu(4)](man/rpibtmu.4)); `rpibtuart`, a read-only probe of the PL011 and its firmware power state ([rpibtuart(4)](man/rpibtuart.4)) |
+| `driver/` | modules `ng_h4` and `rpibtaux`, the pure H4 framer; `rpibtmu`, the mini UART driver with `patches/uart_dev_mu.diff` (receiver off until open, divisor, transmit idle on an empty FIFO, RTS/CTS flow control) for testing that patch on GENERIC ([rpibtmu(4)](man/rpibtmu.4)); `rpibtuart`, a read-only probe of the PL011 and its firmware power state ([rpibtuart(4)](man/rpibtuart.4)) |
 | `patches/` | proposed FreeBSD changes: `uart_dev_mu.diff` (mini UART) and `ng_btsocket_rfcomm_credits.diff` (RFCOMM credit flow control, [docs/testing.md](docs/testing.md) section 2l) |
 | `lib/` | HCI, tty, patch loader code shared by the programs |
 | `tools/` | `rpibtpower`, `rpibtprobe`, `rpibtfw`, `rpibtattach`, `fetch-firmware.sh`, `firmware.list`, `radio-test.sh` (on-board test, [docs/testing.md](docs/testing.md)) |

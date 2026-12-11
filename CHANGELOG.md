@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **`patches/uart_dev_mu.diff` part 4: RTS/CTS flow control on the mini UART** (type-checked against the 15.1 headers, not built on a board, not run). Probe sets `sc_hwiflow` and `sc_hwoflow`; `UART_IOCTL_IFLOW` and `OFLOW` set `AUX_MU_CNTL_REG` bits 2 and 6, 3 and 7, the 0xcc measured in [docs/testing.md](docs/testing.md) section 2k, and param and ungrab keep them. `setsig` now drives RTS, so a closed tty releases it. `CRTSCTS` on the tty turns it on.
+- **`rc.d/rpibt`: `rpibt_flow`** (host tests, not run). With `"YES"` start sets `CRTSCTS` in the tty's `.init` and `.lock` devices before powering the radio, and stop or a failed start clears it. An `rpibt_rts_pin` or `-L` left in the configuration is ignored with one warning. Default `"NO"`, nothing changes without it. `tests/sh/test_rcd.sh` now counts in `make coverage`: `rc.d/rpibt` at 100% of its lines.
+
+### Changed
+- **`dts/rpibt-miniuart.dtso` muxes pins 30 and 31 (CTS1, RTS1) to alt5** besides 32 and 33. With GENERIC's driver nothing changes: `rpibtpower -r 31` takes pin 31 back as a GPIO as before, and the mini UART ignores CTS. Not compiled here (no `dtc` on the host) and not booted.
+
+### Removed
+- **`hw.rpibtmu.flow`** (breaking for anyone who set it). Flow control now comes from the patch and `CRTSCTS`, see `rpibtmu(4)`.
+
+### Changed
+- **`patches/uart_dev_mu.diff` part 3: the transmitter is idle once its FIFO is empty** (type-checked against the 15.1 headers, not built on a board, not run). `uart_mu_bus_ipend()` reports `SER_INT_TXIDLE` on `AUX_MU_STAT_REG` bit 8 (transmit FIFO empty) instead of waiting for `LSR_TXIDLE`, and a new `uart_mu_bus_txbusy()` stays true until bit 9 (last bit out). ns8250 splits it the same way: idle on `IIR_TXRDY`, the shift register in `txbusy`. The batch `uart(4)` hands over after `SER_INT_TXIDLE` is up to 8 bytes, so the FIFO has to be empty; `LSR_TXEMPTY` only means room for one byte. The interrupt storm while the last byte shifts out (about 413 thousand interrupts per radio start) should go. Whether ACL links survive this, unlike with the withdrawn `LSR_TXEMPTY` change, is for the board run ([docs/testing.md](docs/testing.md) section 3).
+- **`hw.rpibtmu.txempty` is now `hw.rpibtmu.txdone`** (breaking for anyone who set it). The old switch brought back the withdrawn change. The new one, set to 1, gives the unpatched timing (idle on bit 9) in the same module, for comparison with part 3.
+
 ### Removed
 - **`hw.rpi5bt.gio` and `hw.rpi5bt.gio_state` (breaking for anyone who set them).** The GIO part of `rpi5bt` (gpio(4) provider for BT_ON, `rpi5bt_gio.c`, `rpi5bt_giopin.c`, the layout and write rules of `rpi5btrule`) is gone; `rpi5bt.ko` is the UART only, and `hw.rpi5bt.uart` and `hw.rpi5bt.afe` are unchanged. A loader.conf with `hw.rpi5bt.gio` still loads; the module then logs once that the tunable is removed and that BT_ON comes from `rpigio` (compiled, not run).
 

@@ -1,15 +1,20 @@
 uart(4) mini UART (uart_dev_mu.c): receiver off until the first open,
-baud divisor as the BCM2835 manual gives it.
+baud divisor as the BCM2835 manual gives it, transmitter idle on an
+empty FIFO, hardware flow control on RTS and CTS.
 
 Against FreeBSD releng/15.1, sys/dev/uart/uart_dev_mu.c.  Apply from the
 top of a source tree with: patch -p1 < uart_dev_mu.diff
 
-Status: built as a module on a Zero 2 W with 15.1-RELEASE-p7 GENERIC
-(driver/rpibtmu, rpibtmu(4)) and run with the radio on the mini UART at
-115200 (docs/testing.md, section 2j): patch load, stack-test.sh 8 of 8,
-l2ping 20 of 20 to a phone.  Not built into a kernel yet.  Written from
-the FreeBSD source and the BCM2835 ARM Peripherals manual (sections
-2.1.1, 2.2.1, 2.2.2).
+Status: parts 1 and 2 built as a module on a Zero 2 W with
+15.1-RELEASE-p7 GENERIC (driver/rpibtmu, rpibtmu(4)) and run with the
+radio on the mini UART at 115200 (docs/testing.md, section 2j): patch
+load, stack-test.sh 8 of 8, l2ping 20 of 20 to a phone.  Parts 3 and 4
+are type-checked against the releng/15.1 headers only, not built on a
+board and not run; the register bits of part 4 were measured with a test
+switch that wrote them (docs/testing.md, sections 2k and 2l).  Not built
+into a kernel yet.  Written from the FreeBSD
+source and the BCM2835 ARM Peripherals manual (sections 2.1.1, 2.2.1,
+2.2.2).
 
 1. uart_mu_bus_attach() enables the receive interrupt (lines 315-316) but
    never touches AUX_MU_CNTL_REG; for a unit that is not the console the
@@ -29,14 +34,47 @@ the FreeBSD source and the BCM2835 ARM Peripherals manual (sections
    is 0.27% slow at 115200 and 2.3% slow at 1000000; the rounded reg - 1
    is 0.1% and 0.8% fast there (460800 keeps its value, 0.27% slow).
 
-Withdrawn after the board run: a third change made uart_mu_bus_ipend()
-report SER_INT_TXIDLE on LSR_TXEMPTY instead of LSR_TXIDLE.  It cut the
-empty transmit interrupts from about 413 thousand to about 4.9 thousand
-per patch load, but with it the radio stops answering as soon as an ACL
-connection carries data: l2ping 0 of 20 against 20 of 20 without it,
-reproduced three times.  The next batch then follows the last byte with
-no gap, and with no flow control on this route the radio seems to lose
-bytes; that reading is not proven (docs/testing.md, section 2j).
+3. uart_mu_bus_ipend() turns the transmit interrupt off and reports
+   SER_INT_TXIDLE only on LSR_TXIDLE (lines 386-395): transmit FIFO
+   empty and the last bit shifted out.  The transmit interrupt is
+   asserted while the FIFO is empty (manual 2.2.2, AUX_MU_IER_REG), so
+   it is taken again and again while the last byte of each batch
+   shifts out: about 413 thousand interrupts for one start of the
+   radio with its patch file at 115200 (docs/testing.md, sections 2e
+   and 2j).  The change
+   reports the transmitter idle when AUX_MU_STAT_REG bit 8 says the
+   transmit FIFO is empty, and adds uart_mu_bus_txbusy(), true until
+   bit 9 (FIFO empty and transmitter idle).  This is the split ns8250
+   uses: SER_INT_TXIDLE on IIR_TXRDY (uart_dev_ns8250.c:820-821), the
+   shift register in ns8250_bus_txbusy() (:1129-1138), as uart_if.m
+   describes the txbusy method (:155-163).  SER_INT_TXIDLE lets
+   uart_tty_outwakeup() hand over up to sc_txfifosz bytes at once
+   (uart_tty.c:217), so the FIFO must be empty, not just have room:
+   LSR_TXEMPTY (bit 5) means room for one byte.  An earlier version of
+   this patch tested LSR_TXEMPTY; with it the radio stopped answering
+   once an ACL link carried data (l2ping 0 of 20, docs/testing.md,
+   section 2j) and it was taken out.  Whether bit 8 behaves differently
+   from bit 5 on the transmit interrupt is to be measured.
+
+4. uart_mu has no flow control: CNTL gets RX and TX enable only
+   (lines 201 and 510), and getsig and setsig return 0 (lines 337-341,
+   452-457).  With CRTSCTS set the tty layer then waits for SER_CTS,
+   which never comes (uart_tty.c:213-215).  The mini UART does RTS and
+   CTS flow control in hardware (manual 2.2.2, AUX_MU_CNTL_REG bits 2,
+   3, 6 and 7).  The change sets sc_hwiflow and sc_hwoflow in probe, so
+   uart_tty_param() hands CRTS_IFLOW and CCTS_OFLOW to
+   UART_IOCTL_IFLOW and UART_IOCTL_OFLOW (uart_tty.c:291-302) and close
+   turns both off (:186-189).  The ioctl sets bits 2 and 6 (receive
+   auto flow, RTS asserted low) or bits 3 and 7 (transmit auto flow,
+   CTS asserted low) and keeps them in the softc, so that param and
+   ungrab, which rewrite CNTL, keep them too.  Only both lines asserted
+   low (0xcc in all) worked with a Bluetooth radio on a Zero 2 W; the
+   three other settings of bits 6 and 7 got no answer.  setsig now
+   drives RTS through AUX_MCR_RTS (manual 2.2.2, AUX_MU_MCR_REG bit 1,
+   ignored while receive auto flow is on), so the first open asserts
+   RTS (tty.c:329) and the last close releases it (uart_tty.c:190-191).
+   The pins are the board's business: CTS1 and RTS1 are GPIO 30 and 31
+   (or 16 and 17) in alt5 (manual 6.2), muxed by the device tree.
 
 Not in this patch: uart_mu never sets the mini UART bit of AUX_ENABLES
 (0x7e215004) and relies on the firmware for it.  That register is outside
@@ -46,7 +84,26 @@ and for which FreeBSD has no driver.
 
 --- a/sys/dev/uart/uart_dev_mu.c
 +++ b/sys/dev/uart/uart_dev_mu.c
-@@ -188,13 +188,21 @@
+@@ -113,10 +113,18 @@
+ #define AUX_MU_CNTL_REG		0x08
+ #define CNTL_RXENAB		(1)
+ #define CNTL_TXENAB		(1<<1)
++#define CNTL_RTSFLOW		(1<<2)	/* receive auto flow on RTS */
++#define CNTL_CTSFLOW		(1<<3)	/* transmit auto flow on CTS */
++#define CNTL_RTSLOW		(1<<6)	/* RTS asserted low */
++#define CNTL_CTSLOW		(1<<7)	/* CTS asserted low */
++#define CNTL_IFLOW		(CNTL_RTSFLOW|CNTL_RTSLOW)
++#define CNTL_OFLOW		(CNTL_CTSFLOW|CNTL_CTSLOW)
+ 
+ #define AUX_MU_STAT_REG		0x09
+ #define STAT_TX_SA		(1<<1)
+ #define STAT_RX_SA		(1)
++#define STAT_TX_EMPTY		(1<<8)
++#define STAT_TX_DONE		(1<<9)
+ 
+ #define AUX_MU_BAUD_REG		0x0a
+ 
+@@ -188,13 +196,21 @@
  
  	__uart_setreg(bas, AUX_MU_LCR_REG, line);
  
@@ -71,7 +128,31 @@ and for which FreeBSD has no driver.
  	}
  
  	/* re-enable UART */
-@@ -309,6 +317,17 @@
+@@ -250,6 +266,7 @@
+ struct uart_mu_softc {
+ 	struct uart_softc	bas;
+   	uint16_t		aux_ier; /* Interrupt mask */
++	uint32_t		aux_flow; /* CNTL_IFLOW and CNTL_OFLOW bits on */
+ };
+ 
+ static int uart_mu_bus_attach(struct uart_softc *);
+@@ -265,6 +282,7 @@
+ static int uart_mu_bus_transmit(struct uart_softc *);
+ static void uart_mu_bus_grab(struct uart_softc *);
+ static void uart_mu_bus_ungrab(struct uart_softc *);
++static bool uart_mu_bus_txbusy(struct uart_softc *);
+ 
+ static kobj_method_t uart_mu_methods[] = {
+ 	KOBJMETHOD(uart_attach,		uart_mu_bus_attach),
+@@ -280,6 +298,7 @@
+ 	KOBJMETHOD(uart_transmit,	uart_mu_bus_transmit),
+ 	KOBJMETHOD(uart_grab,		uart_mu_bus_grab),
+ 	KOBJMETHOD(uart_ungrab,		uart_mu_bus_ungrab),
++	KOBJMETHOD(uart_txbusy,		uart_mu_bus_txbusy),
+ 	KOBJMETHOD_END
+ };
+ 
+@@ -309,6 +328,17 @@
  
  	psc = (struct uart_mu_softc *)sc;
  	bas = &sc->sc_bas;
@@ -89,3 +170,129 @@ and for which FreeBSD has no driver.
  	/* Clear interrupts */
  	__uart_setreg(bas, AUX_MU_IIR_REG, IIR_CLEAR);
  	/* Enable interrupts */
+@@ -343,13 +373,33 @@
+ static int
+ uart_mu_bus_ioctl(struct uart_softc *sc, int request, intptr_t data)
+ {
++	struct uart_mu_softc *psc;
++	struct uart_bas *bas;
++	uint32_t bits, cntl;
+ 	int error;
+ 
++	psc = (struct uart_mu_softc *)sc;
++	bas = &sc->sc_bas;
+ 	error = 0;
+ 	uart_lock(sc->sc_hwmtx);
+ 	switch (request) {
+ 	case UART_IOCTL_BREAK:
+ 		break;
++	case UART_IOCTL_IFLOW:
++	case UART_IOCTL_OFLOW:
++		/*
++		 * Auto flow control with both lines asserted low, as on a
++		 * 16550; AUX_MU_CNTL_REG bits 2, 3, 6 and 7.
++		 */
++		bits = (request == UART_IOCTL_IFLOW) ? CNTL_IFLOW : CNTL_OFLOW;
++		if (data)
++			psc->aux_flow |= bits;
++		else
++			psc->aux_flow &= ~bits;
++		cntl = __uart_getreg(bas, AUX_MU_CNTL_REG);
++		cntl = (cntl & ~bits) | (psc->aux_flow & bits);
++		__uart_setreg(bas, AUX_MU_CNTL_REG, cntl);
++		break;
+ 	case UART_IOCTL_BAUD:
+ 		*(int*)data = 115200;
+ 		break;
+@@ -384,7 +434,15 @@
+ 	if (ints & IIR_RXREADY) {
+ 		ipend |= SER_INT_RXREADY;
+ 	} else if (ints & IIR_TXREADY) {
+-		if (__uart_getreg(bas, AUX_MU_LSR_REG) & LSR_TXIDLE) {
++		/*
++		 * SER_INT_TXIDLE makes uart_tty_outwakeup() hand over up to
++		 * sc_txfifosz bytes, so it needs an empty transmit FIFO
++		 * (AUX_MU_STAT bit 8).  LSR_TXEMPTY means room for one byte
++		 * only.  LSR_TXIDLE also waits for the shift register, and
++		 * until then this level interrupt is taken again and again;
++		 * uart_mu_bus_txbusy() covers the shift register instead.
++		 */
++		if (__uart_getreg(bas, AUX_MU_STAT_REG) & STAT_TX_EMPTY) {
+ 			if (sc->sc_txbusy)
+ 				ipend |= SER_INT_TXIDLE;
+ 
+@@ -403,9 +461,15 @@
+ uart_mu_bus_param(struct uart_softc *sc, int baudrate, int databits,
+     int stopbits, int parity)
+ {
++	struct uart_mu_softc *psc;
+ 
++	psc = (struct uart_mu_softc *)sc;
+ 	uart_lock(sc->sc_hwmtx);
+ 	uart_mu_param(&sc->sc_bas, baudrate, databits, stopbits, parity);
++	/* uart_mu_param() cleared the flow control bits; keep them. */
++	if (psc->aux_flow != 0)
++		__uart_setreg(&sc->sc_bas, AUX_MU_CNTL_REG,
++		    CNTL_RXENAB | CNTL_TXENAB | psc->aux_flow);
+ 	uart_unlock(sc->sc_hwmtx);
+ 
+ 	return (0);
+@@ -418,6 +482,9 @@
+ 	/* MU always has 8 byte deep fifo */
+ 	sc->sc_rxfifosz = 8;
+ 	sc->sc_txfifosz = 8;
++	/* Auto flow control on RTS and CTS, through UART_IOCTL_[IO]FLOW. */
++	sc->sc_hwiflow = 1;
++	sc->sc_hwoflow = 1;
+ 	device_set_desc(sc->sc_dev, "BCM2835 Mini-UART");
+ 
+ 	return (0);
+@@ -452,7 +519,29 @@
+ static int
+ uart_mu_bus_setsig(struct uart_softc *sc, int sig)
+ {
++	struct uart_bas *bas;
++	uint32_t mcr, new, old;
+ 
++	/*
++	 * RTS only; the mini UART has no DTR.  AUX_MU_MCR_REG bit 1 set
++	 * drives RTS low (asserted); with receive auto flow on, the
++	 * hardware drives the line and ignores the bit.
++	 */
++	if ((sig & SER_DRTS) == 0)
++		return (0);
++	bas = &sc->sc_bas;
++	do {
++		old = sc->sc_hwsig;
++		new = (old & ~SER_RTS) | (sig & (SER_RTS | SER_DRTS));
++	} while (!atomic_cmpset_32(&sc->sc_hwsig, old, new));
++	uart_lock(sc->sc_hwmtx);
++	mcr = __uart_getreg(bas, AUX_MU_MCR_REG);
++	if (new & SER_RTS)
++		mcr |= AUX_MCR_RTS;
++	else
++		mcr &= ~AUX_MCR_RTS;
++	__uart_setreg(bas, AUX_MU_MCR_REG, mcr);
++	uart_unlock(sc->sc_hwmtx);
+ 	return (0);
+ }
+ 
+@@ -507,7 +596,17 @@
+ 
+ 	/* Switch to using interrupts while not grabbed */
+ 	uart_lock(sc->sc_hwmtx);
+-	__uart_setreg(bas, AUX_MU_CNTL_REG, CNTL_RXENAB|CNTL_TXENAB);
++	__uart_setreg(bas, AUX_MU_CNTL_REG,
++	    CNTL_RXENAB | CNTL_TXENAB | psc->aux_flow);
+ 	__uart_setreg(bas, AUX_MU_IER_REG, psc->aux_ier);
+ 	uart_unlock(sc->sc_hwmtx);
+ }
++
++static bool
++uart_mu_bus_txbusy(struct uart_softc *sc)
++{
++
++	/* Busy until the FIFO is empty and the last bit is out. */
++	return ((__uart_getreg(&sc->sc_bas, AUX_MU_STAT_REG) &
++	    STAT_TX_DONE) == 0);
++}
