@@ -28,7 +28,7 @@
 /*
  * rpibtpower: switch the power line of the on-board Bluetooth radio.
  *
- *   rpibtpower -f /dev/gpiocN -p pin [-H] [-I] [-R rtsDev -r rtsPin]
+ *   rpibtpower -f /dev/gpiocN -p pin [-H] [-I] [-R rtsDev -r rtsPin [-L]]
  *       on | off | cycle | status
  *
  * The line is active high (high = radio on), docs/hardware.md section 3.
@@ -48,6 +48,12 @@
  * controller than the power line (on the Pi 4 the power line is on the
  * expander, the RTS pin on the SoC): -R names that controller, default
  * /dev/gpioc0.
+ *
+ * -L asserts RTS late: the pin is driven high while the power line rises
+ * and through the settle wait, then low.  The Pi 4's radio (CYW43455)
+ * powered up with its CTS already asserted answers HCI_Reset and vendor
+ * commands only; the Zero 2 W's radio needs CTS asserted from power-up
+ * (docs/hardware.md section 3.2, docs/testing.md section 2m).
  */
 
 #include <sys/types.h>
@@ -73,6 +79,7 @@ struct options {
 	const char	*rtsDevice;	/* controller of the RTS pin */
 	long		pin;		/* power line pin on `device` */
 	long		rtsPin;		/* -1 = no RTS pin */
+	int		lateRts;	/* -L: RTS high through power-up, then low */
 	int		preset;		/* -H: configure with a preset level */
 	int		invertRead;	/* -I: invert the read-back */
 };
@@ -83,7 +90,7 @@ usage(void)
 {
 
 	fprintf(stderr, "usage: rpibtpower -f /dev/gpiocN -p pin [-H] [-I] "
-	    "[-R rtsDevice -r rtsPin] on|off|cycle|status\n");
+	    "[-R rtsDevice -r rtsPin [-L]] on|off|cycle|status\n");
 	exit(EX_USAGE);
 }
 
@@ -141,9 +148,16 @@ driveLevel(gpio_handle_t handle, gpio_pin_t pin, int high, int preset)
 	    GPIO_VALUE_LOW));
 }
 
-/* Hold the RTS pin low (output) or release it (input); no-op without -r. */
+/* What setRts() does with the RTS pin. */
+enum rtsState {
+	rtsAsserted,	/* output, low: the radio may send */
+	rtsHeld,	/* output, high: the radio holds its data */
+	rtsReleased	/* input */
+};
+
+/* Put the RTS pin in a state; no-op without -r. */
 static void
-setRts(const struct options *o, int hold)
+setRts(const struct options *o, enum rtsState state)
 {
 	gpio_handle_t handle;
 	int rc;
@@ -151,10 +165,11 @@ setRts(const struct options *o, int hold)
 	if (o->rtsPin < 0)
 		return;
 	handle = openController(o->rtsDevice);
-	if (hold)
-		rc = driveLevel(handle, (gpio_pin_t)o->rtsPin, 0, 0);
-	else
+	if (state == rtsReleased)
 		rc = gpio_pin_input(handle, (gpio_pin_t)o->rtsPin);
+	else
+		rc = driveLevel(handle, (gpio_pin_t)o->rtsPin,
+		    state == rtsHeld, 0);
 	if (rc < 0)
 		err(EX_IOERR, "stage rts pin %ld on %s", o->rtsPin,
 		    o->rtsDevice);
@@ -171,14 +186,19 @@ setPower(const struct options *o, gpio_handle_t handle, int high)
 		    high ? "high" : "low", o->pin, o->device);
 }
 
-/* Power the radio: RTS low first, then the line high, then wait. */
+/*
+ * Power the radio: RTS low first, then the line high, then wait.  With -L
+ * RTS is high until after the wait.
+ */
 static void
 powerOn(const struct options *o, gpio_handle_t handle)
 {
 
-	setRts(o, 1);
+	setRts(o, o->lateRts ? rtsHeld : rtsAsserted);
 	setPower(o, handle, 1);
 	sleepMs(POWER_SETTLE_MS);
+	if (o->lateRts)
+		setRts(o, rtsAsserted);
 }
 
 /* Power the radio off: line low, then release the RTS pin. */
@@ -187,7 +207,7 @@ powerOff(const struct options *o, gpio_handle_t handle)
 {
 
 	setPower(o, handle, 0);
-	setRts(o, 0);
+	setRts(o, rtsReleased);
 }
 
 /* Reset the radio: low for POWER_LOW_MS, high, wait POWER_SETTLE_MS. */
@@ -235,12 +255,12 @@ powerStatus(const struct options *o, gpio_handle_t handle)
 int
 main(int argc, char **argv)
 {
-	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0 };
+	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0, 0 };
 	gpio_handle_t handle;
 	const char *cmd;
 	int ch, rc;
 
-	while ((ch = getopt(argc, argv, "f:p:HIR:r:")) != -1) {
+	while ((ch = getopt(argc, argv, "f:p:HILR:r:")) != -1) {
 		switch (ch) {
 		case 'f':
 			o.device = optarg;
@@ -254,6 +274,9 @@ main(int argc, char **argv)
 		case 'I':
 			o.invertRead = 1;
 			break;
+		case 'L':
+			o.lateRts = 1;
+			break;
 		case 'R':
 			o.rtsDevice = optarg;
 			break;
@@ -266,7 +289,8 @@ main(int argc, char **argv)
 	}
 	argc -= optind;
 	argv += optind;
-	if (o.device == NULL || o.pin < 0 || argc != 1)
+	if (o.device == NULL || o.pin < 0 || argc != 1 ||
+	    (o.lateRts && o.rtsPin < 0))
 		usage();
 	cmd = argv[0];
 

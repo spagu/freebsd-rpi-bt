@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Tested
+- **Bluetooth on the Pi 4** (measured, [docs/testing.md](docs/testing.md) section 2m). The radio on the mini UART route, as on the Zero 2 W, with `core_freq_min=250` added because the Pi 4's core clock otherwise drops to 200 MHz. The patch `BCM4345C0.hcd` loads (323 records, about 6.4 s), `service rpibt` starts and stops the stack 5 of 5, an inquiry finds a device, and with `rpibtaux` in `loader.conf` and `rpibt_enable="YES"` the stack comes up by itself in 3 of 3 boots. Wi-Fi stays associated.
+
+### Added
+- **`rpibtpower -L`: RTS asserted after power-up.** The RTS pin is held high while the power line rises and through the 150 ms wait, then driven low. The Pi 4's radio powered up with its CTS already asserted answers only HCI_Reset and vendor commands; the Zero 2 W's radio needs the opposite, so it keeps the default. On the Pi 4: `rpibt_power_flags="-H -I -L"`. Host tests: 100% line coverage of `rpibtpower.c`.
+
+### Found
+- **The Pi 4 firmware's own device tree without `disable-bt`**: `serial0` is the mini UART, `serial1` the PL011, both `bluetooth` nodes `disabled`.
+
+### Tested
 - **The RFCOMM credit patch, loaded** (measured on the Zero 2 W, [docs/testing.md](docs/testing.md) section 2l). In a boot with the Bluetooth service off, the patched `ng_btsocket.ko` loads by path and `service rpibt onestart` keeps it. On it: `l2ping` to the phone 20 of 20 twice, and an OBEX CONNECT and DISCONNECT with the phone's Object Push server 5 of 5, no dropped frame. The duplex runs the patch is for still need the phone on ADB.
 
 ### Added

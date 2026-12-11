@@ -201,13 +201,30 @@ the defaults already name its UART and power pin:
 rpibt_enable="YES"
 .Ed
 .Pp
-Pi 4: the power line is pin 0 of the firmware expander, which needs a
-preset and has an inverted read-back:
+Pi 4 with the radio on the mini UART
+.Pa ( dts/rpibt-miniuart.dtso ,
+.Li core_freq=250
+and
+.Li core_freq_min=250
+in
+.Pa config.txt ,
+and the two
+.Xr rpibtaux 4
+lines in
+.Pa /boot/loader.conf
+shown below for the Zero 2 W).
+The power line is pin 0 of the firmware expander, which needs a preset and
+has an inverted read-back; the radio's CTS must be asserted only after
+power-up, hence
+.Fl L :
 .Bd -literal -offset indent
 rpibt_enable="YES"
+rpibt_tty="/dev/cuau1"
 rpibt_gpio_device="/dev/gpioc1"
 rpibt_power_pin="0"
-rpibt_power_flags="-H -I"
+rpibt_power_flags="-H -I -L"
+rpibt_rts_pin="31"
+rpibt_rx_quiet="YES"
 .Ed
 .Pp
 Pi 5 booted with ACPI: the UART and BT_ON come from
@@ -254,8 +271,6 @@ The overlay without these lines stops the boot after
 .Li armv8crypto0 :
 .Xr uart 4
 attaches to the mini UART with its enable bit clear.
-The two lines are not written on the test board; the module was loaded
-from the loader prompt.
 .Pp
 Start by hand:
 .Bd -literal -offset indent

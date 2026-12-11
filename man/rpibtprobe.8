@@ -125,4 +125,12 @@ company 0x000f, patch file
 .Pa BCM43430A1.hcd ,
 the default address.
 On that route it got no answer until RTS (pin 31) was held low.
-Not run on a Pi 4.
+On a Pi 4 on the same route: HCI 7, LMP subversion 0x6119, name
+.Li BCM4345C0 ,
+patch file
+.Pa BCM4345C0.hcd ;
+there the radio answers only HCI_Reset when RTS is already low at
+power-up, see
+.Fl L
+in
+.Xr rpibtpower 8 .

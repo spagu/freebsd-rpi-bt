@@ -197,7 +197,7 @@ Reading: a cost of `uart_mu`, not of this project and not an error. No byte is l
 
 **State left on the board:** the permanent route above. To undo it: `cp /boot/loader.conf.pre-miniuart-perm /boot/loader.conf`, `cp /boot/msdos/config.txt.rpibt-bak /boot/msdos/config.txt`, `rm /etc/rc.conf.d/rpibt`, `shutdown -r now`; restore `config.txt` first or together with `loader.conf`, never `loader.conf` alone. If a boot stops, N5 gets in.
 
-**Pi 4 and Pi 5.** Everything installed with `make install` (the Pi 5 also `make install-pi5`); `kldload` and `kldunload` of `ng_h4` 10 of 10 on each of the three boards. Not run against the radio on either.
+**Pi 4 and Pi 5.** Everything installed with `make install` (the Pi 5 also `make install-pi5`); `kldload` and `kldunload` of `ng_h4` 10 of 10 on each of the three boards. The Pi 4's radio ran later on the same route (section 2m); the Pi 5's has not.
 
 ## 2f. Board run: ten patch loads with fw-test.sh on the Zero 2 W
 
@@ -387,9 +387,37 @@ That the duplex loss on this route is entirely this RFCOMM drop is measured for 
 
 Afterwards: `hcsecd` and `sdpd` stopped, pin 30 back to input, the mini UART back on the built-in `uart1`, `rpibtmu` unloaded, `/etc/rc.conf.d/rpibt` restored from the copy, the stack started (patch load 3271 ms, `read_bd_addr` answers), Wi-Fi associated.
 
+## 2m. Board run: the radio on the Pi 4's mini UART
+
+Pi 4 Model B, FreeBSD 15.1-RELEASE-p7 GENERIC, route A of [hardware.md](hardware.md) section 5 with the project's overlay. The Wi-Fi driver of the sibling project stayed loaded and was the only way in over the network; the serial console (PL011, GPIO 14/15) was read from the host during every boot and answered before the change. Measured **[R]** unless marked.
+
+**Setup.** In `config.txt`, `dtoverlay=disable-bt` became `dtoverlay=rpibt-miniuart`, `core_freq=250` and `core_freq_min=250`. The Pi 4's core clock moves between 200 and 250 MHz without the second line (the cpufreq driver reports 200 MHz at boot with the stock file), and `uart_mu` computes its divisor from a fixed 250 MHz; with both lines `hw.cpufreq.core_freq` reads 250000000 with the CPU at 1500 MHz. The overlay's labels (`uart0`, `uart1`, `bt`, `bt_pins`, `uart0_pins`, `gpio`) are all in the firmware's `bcm2711-rpi-4-b.dtb`, and `dtc` on the board compiles the overlay. The first boot got `rpibtaux` through `nextboot -e rpibtaux_load=YES -e hw.rpibtaux.mode=2`; the later boots through the same two lines in `/boot/loader.conf`.
+
+| # | Step | Result |
+| --- | --- | --- |
+| A1 | build at the root: `make module`, `make module-mu`, `make tools` (`SYSDIR=/root/src151/sys`), `make install` | no warning (`-Werror`) |
+| A2 | first boot with the overlay and `rpibtaux` | `rpibtaux: verdict=enable+quiet mode=2 ... enables=0x0/0x1 ... cntl=0x0/0x2`, `uart1: <BCM2835 Mini-UART> ... irq 21`, `uart0: console`; pins 32 and 33 `alt5`, Wi-Fi associated |
+| A3 | `rpibtpower -f /dev/gpioc1 -p 0 -H -I -R /dev/gpioc0 -r 31 cycle`, then `rpibtprobe -d /dev/cuau1 -v` | Reset answered, then nothing: Read_Local_Version, Read_BD_ADDR and Read_Local_Name time out, twice; `rx_overruns` 0 |
+| A4 | by hand on the raw tty, 1 s between commands | Reset answered every time, also twice in a row (14 bytes, more than the 8-byte FIFO); Read_Local_Version alone, Read_Buffer_Size, Read_Local_Supported_Features, Read_Local_Supported_Commands and Read_Scan_Enable get no answer; Download_Minidriver (`0xfc2e`) is answered |
+| A5 | power on with pin 31 driven high, 0.5 s, pin 31 low, then the probe | full answer: HCI version 7, revision 0x0000, LMP 7 subversion 0x6119, company 0x000f, name `BCM4345C0`, patch file `BCM4345C0.hcd`, default address |
+| A6 | as A5 but pin 31 low right after the 150 ms settle wait of `rpibtpower on` | 5 of 5 probes answered |
+| A7 | `service rpibt onestart` with power and RTS done by hand | patch loaded: 323 records, 6397 ms, HCI revision 0x0000 before and 0x017e after, LMP subversion 0x6119; address set from the board serial; `read_local_version_information`: HCI 5.0, LMP 5.0, Cypress [0x131]; inquiry finds 1 device; Wi-Fi associated, ping to the gateway 3 of 3 |
+| A8 | `rpibtpower` with the new `-L` (`rpibt_power_flags="-H -I -L"`, `rpibt_rts_pin="31"`, `rpibt_rx_quiet="YES"`): `onestart`, `read_bd_addr`, `onestop`, five times | 5 of 5, patch load 6390 to 6392 ms, a `rpibtaux: quiet` line after each stop, the `uart1` count flat over 5 s after the last stop |
+| A9 | `rpibt_enable="YES"` and the two lines in `loader.conf`, three reboots, nothing started by hand | 3 of 3: the same `rpibtaux` line, `kern.console` `ttyu0`, `rpibt is running (node ubt8)`, `read_bd_addr` answers, HCI revision 0x17e, Wi-Fi associated |
+
+**What the run settles.**
+
+- The Pi 4's radio (CYW43455) needs its CTS **released** while it powers up and asserted after: powered with pin 31 already low it answers only HCI_Reset and vendor commands (A3, A4), powered with pin 31 high and lowered 150 ms later it answers everything (A5, A6). The Zero 2 W's radio is the other way round: with pin 31 not held low across the power-up it does not answer at all (section 2e, B5). Why the two chips differ is **[U]**; that the Pi 4 radio's state in A4 is a boot ROM mode is an inference from the commands it answers, not read anywhere. `rpibtpower -L` does the Pi 4's order.
+- Route A works on the Pi 4 as on the Zero 2 W: the same `rpibtaux` register line at boot (the firmware leaves the enable bit clear there too), `uart1` attaches with `rpibtaux` in mode 2. A boot with the overlay and without `rpibtaux` was not tried on the Pi 4 **[U]**.
+- Without `disable-bt` the firmware's tree points `serial0` at the mini UART and `serial1` at the PL011, and both `bluetooth` nodes are `disabled` (`dtc` of the card's `bcm2711-rpi-4-b.dtb`) **[R]**: U15 of [hardware.md](hardware.md) for the Pi 4.
+
+The Wi-Fi driver logged three `flow control stall ... re-joining` lines during the first boot of the session (A2 to A7) and none in the three boots of A9. Whether the core clock change or the radio's traffic has anything to do with it is not known **[U]**; the Wi-Fi driver is not part of this project.
+
+**State left on the board:** the permanent route of A9. Way back: `cp /boot/loader.conf.pre-pi4bt /boot/loader.conf`, `cp /boot/msdos/config.txt.pre-pi4bt /boot/msdos/config.txt`, `rm /etc/rc.conf.d/rpibt`, `shutdown -r now`; restore `config.txt` together with `loader.conf`, never `loader.conf` alone. If a boot stops: `set hint.uart.1.disabled=1` at the loader's `OK` prompt, as in section 2e (N5).
+
 ## 3. Not run yet
 
-Run against the real radio so far, on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i). Each row below is one board session still needed.
+Run against the real radio so far: on the Pi 4 with the radio on the mini UART, the patch load, `rc.d/rpibt` 5 stop and start cycles, three unattended boots and an inquiry (section 2m); on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i). Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
@@ -399,7 +427,8 @@ Run against the real radio so far, on the Zero 2 W with the radio on the mini UA
 | Serial link both ways at once, and the board as RFCOMM server | without flow control duplex stalls with `ng_h4` framing errors (sections 2i, 2j); with flow control the UART carries both directions intact, and the RFCOMM socket layer drops whole frames when `rfcomm_sppd` reads slower than the peer sends (sections 2k, 2l): the three duplex runs of 2l on `ng_btsocket.ko` built with `patches/ng_btsocket_rfcomm_credits.diff` (the boot and load procedure and plain RFCOMM traffic on it are done, 2l); the phone on ADB to start its test program; the server side needs the RFCOMM listener fixed in the kernel first |
 | Low Energy | as above and a second Bluetooth device with Low Energy; `tools/le-test.sh` |
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3; method as in `tools/coex-test.sh` (section 4a), whose write of `btc_mode` needs the owner's consent |
-| Pi 4: `config.txt` change that moves the radio's UART (route A or B of [hardware.md](hardware.md) section 5), then probe, patch, attach, `rc.d/rpibt`, 5 stop and start cycles | the serial console attached and answering before the change; build, install, `ng_h4` load and the power line are done (sections 2c, 2e); whether the radio answers on the Pi 4's mini UART route is not tried; whether the PL011 transmits there when it is not the console is the open question of section 2a |
+| Pi 4: data link to a phone (`l2ping`, SDP, `tools/link-test.sh`) and `tools/stack-test.sh` on route A | the board as left by section 2m; the phone in range |
+| Pi 4: route B (radio on the PL011) | the serial console attached and answering; whether the PL011 transmits when it is not the console is the open question of section 2a |
 | Pi 5 | nothing to run: FreeBSD 15.1 has no driver for the UART the radio sits on |
 
 ## 4. On-board test scripts

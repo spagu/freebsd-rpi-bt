@@ -14,7 +14,7 @@
 .Fl p Ar pin
 .Op Fl H
 .Op Fl I
-.Op Fl R Ar rtsDevice Fl r Ar rtsPin
+.Op Fl R Ar rtsDevice Fl r Ar rtsPin Op Fl L
 .Cm on | off | cycle | status
 .Sh DESCRIPTION
 The
@@ -32,6 +32,9 @@ The commands are:
 Hold the RTS pin low if
 .Fl r
 is given, drive the power line high, then wait 150 ms.
+With
+.Fl L
+the RTS pin is driven high instead, and low after the wait.
 .It Cm off
 Drive the power line low, then release the RTS pin (make it an input).
 The power line is left an output driven low: that is the only state
@@ -80,6 +83,14 @@ The default is
 A SoC pin held as an output, low, while the radio is powered.
 It asserts the radio's CTS line when the UART driver does not drive RTS.
 Without this option no RTS pin is touched.
+.It Fl L
+Assert RTS late: hold the RTS pin high while the power line rises and
+through the 150 ms wait, then drive it low.
+Needs
+.Fl r .
+The Pi 4's radio powered up with its CTS already asserted answers only
+HCI_Reset and vendor commands; the Pi Zero 2 W's radio needs CTS asserted
+from power-up, so it is used without this option.
 .El
 .Sh EXIT STATUS
 .Ex -std
@@ -101,9 +112,10 @@ Pi Zero 2 W, power line on SoC pin 42:
 rpibtpower -f /dev/gpioc0 -p 42 cycle
 .Ed
 .Pp
-Pi 4, power line on pin 0 of the firmware expander:
+Pi 4, power line on pin 0 of the firmware expander, RTS on SoC pin 31
+asserted after power-up (radio on the mini UART):
 .Bd -literal -offset indent
-rpibtpower -f /dev/gpioc1 -p 0 -H -I on
+rpibtpower -f /dev/gpioc1 -p 0 -H -I -L -R /dev/gpioc0 -r 31 cycle
 .Ed
 .Pp
 On the Pi 4 the radio is off only while that pin is an output driven low,

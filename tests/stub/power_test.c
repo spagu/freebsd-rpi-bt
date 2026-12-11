@@ -203,6 +203,53 @@ testRts(void)
 }
 
 /*
+ * -L: RTS high while the power line rises and through the wait, then low
+ * (the Pi 4's radio, docs/testing.md 2m).  off releases it as without -L.
+ */
+static void
+testLateRts(void)
+{
+
+	runFresh("-f /dev/gpioc1 -p 0 -H -I -L -r 31 on");
+	CHECK_EQ(r.status, 0);
+	LOG("open /dev/gpioc1", "open /dev/gpioc0", "flags /dev/gpioc0 31 0x2",
+	    "phys /dev/gpioc0 31 0", "set /dev/gpioc0 31 1",
+	    "phys /dev/gpioc0 31 1", "close /dev/gpioc0",
+	    "flags /dev/gpioc1 0 0x802", "phys /dev/gpioc1 0 1",
+	    "set /dev/gpioc1 0 1", "phys /dev/gpioc1 0 1", "sleep 150000",
+	    "open /dev/gpioc0", "flags /dev/gpioc0 31 0x2",
+	    "phys /dev/gpioc0 31 1", "set /dev/gpioc0 31 0",
+	    "phys /dev/gpioc0 31 0", "close /dev/gpioc0", "close /dev/gpioc1");
+	CHECK(gpioStubPin("/dev/gpioc0", 31)->output == 1);
+	CHECK_EQ(gpioStubPin("/dev/gpioc0", 31)->phys, 0);
+	run("-f /dev/gpioc1 -p 0 -H -I -L -r 31 cycle");
+	CHECK_EQ(r.status, 0);
+	LOG("open /dev/gpioc1", "flags /dev/gpioc1 0 0x402",
+	    "phys /dev/gpioc1 0 0", "set /dev/gpioc1 0 0",
+	    "phys /dev/gpioc1 0 0", "sleep 100000", "open /dev/gpioc0",
+	    "flags /dev/gpioc0 31 0x2", "phys /dev/gpioc0 31 0",
+	    "set /dev/gpioc0 31 1", "phys /dev/gpioc0 31 1",
+	    "close /dev/gpioc0", "flags /dev/gpioc1 0 0x802",
+	    "phys /dev/gpioc1 0 1", "set /dev/gpioc1 0 1",
+	    "phys /dev/gpioc1 0 1", "sleep 150000", "open /dev/gpioc0",
+	    "flags /dev/gpioc0 31 0x2", "phys /dev/gpioc0 31 1",
+	    "set /dev/gpioc0 31 0", "phys /dev/gpioc0 31 0",
+	    "close /dev/gpioc0", "close /dev/gpioc1");
+	run("-f /dev/gpioc1 -p 0 -H -I -L -r 31 off");
+	CHECK_EQ(r.status, 0);
+	OFF("/dev/gpioc1", 0);
+	CHECK(gpioStubPin("/dev/gpioc0", 31)->output == 0);
+	/* The late assert fails: the stage is named, the radio stays on. */
+	gpioStubReset();
+	gpioStub->failFlags = 3;
+	stubLogReset();
+	CHECK(stubRunLine(rpibtpowerMain, "-f /dev/gpioc1 -p 0 -H -I -L -r 31 on",
+	    &r) == 0);
+	failsWith(EX_IOERR, "stage rts pin 31 on /dev/gpioc0");
+	CHECK_EQ(stubLogCount("sleep"), 1);
+}
+
+/*
  * Pi 4 after boot: pin 0 is an input.  status prints the level, warns
  * that the radio's state is undefined and exits 1; off makes the pin an
  * output driven low; a pin turned back into an input warns again.
@@ -250,6 +297,7 @@ testUsage(void)
 		"", "on", "-f /dev/gpioc0 on", "-p 42 on",
 		"-f /dev/gpioc0 -p 42", "-f /dev/gpioc0 -p 42 on off",
 		"-f /dev/gpioc0 -p 42 -z on", "-f /dev/gpioc0 -p 42 -R",
+		"-f /dev/gpioc0 -p 42 -L on",
 	};
 	char *argv[8];
 	size_t i;
@@ -351,6 +399,7 @@ main(void)
 	testSoc();
 	testExpander();
 	testRts();
+	testLateRts();
 	testDirection();
 	testUsage();
 	testErrors();

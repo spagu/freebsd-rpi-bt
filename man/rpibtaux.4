@@ -241,7 +241,9 @@ interrupt count did not rise in 10 s.
 So
 .Va hw.rpibtaux.quiet
 is a precaution there.
-Not run on a Pi 4.
+On a Pi 4 mode 2 logs the same register line at boot and
+.Xr uart 4
+attaches to the mini UART; a Pi 4 boot without the module was not tried.
 .Pp
 The receiver can be turned off only while the tty is closed.
 The write reaches the mini UART through the layout of
