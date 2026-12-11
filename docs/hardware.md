@@ -61,7 +61,7 @@ The two dumps were taken with `dtoverlay=disable-bt` in `config.txt` (aliases an
 | Question | Answer |
 | --- | --- |
 | Power line | Line 0 `BT_ON` of the firmware expander `/soc/firmware/expgpio`, `gpioc1` pin 0, as on the Pi 4: `-H -I` [R: Pi 3 B, `dtc` of `bcm2710-rpi-3-b.dtb`, `gpioctl -f /dev/gpioc1 -l`]. As an input after boot it lets the radio power up [R: Pi 3 B, [testing.md](testing.md) section 2n] |
-| SoC GPIO 42 | `ETH_CLK`, the clock of the USB hub and Ethernet chip. Driving it as a GPIO detaches both; `alt0` and a hub reset bring them back [R: Pi 3 B, testing.md 2n]. It is the Zero 2 W's power line and `rc.d/rpibt`'s default |
+| SoC GPIO 42 | `ETH_CLK`, the clock of the USB hub and Ethernet chip. Driving it as a GPIO detaches both; `alt0` and a hub reset bring them back [R: Pi 3 B, testing.md 2n]. It is the Zero 2 W's power line and `rc.d/rpibt`'s default; the script refuses it while `dev.gpio.0.pin.42.function` is `alt0` [F: `bcm2835_gpio.c:633-647`] |
 | `bluetooth` nodes | Under PL011 and mini UART, both `disabled`, `shutdown-gpios` = expander line 0; `bt_pins` is GPIO 43 [R: `dtc` of `bcm2710-rpi-3-b.dtb`] |
 | RTS at power-up | Either order works: pin 31 low from power-up or raised through it, 3 of 3 each [R: Pi 3 B] |
 | Route A | As on the Zero 2 W: `dts/rpibt-miniuart.dtso`, `core_freq=250`, `rpibtaux` mode 2; patch `BCM43430A1.hcd` [R: Pi 3 B] |

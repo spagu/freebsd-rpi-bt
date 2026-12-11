@@ -7,7 +7,9 @@
 # ". /etc/rc.subr" line points at the fake (rc.d/rpibt itself is not
 # changed).  rpibtpower, rpibtfw, rpibtattach, service, ngctl and sysctl
 # are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
-# work directory makes a stub fail.  Everything goes into one ordered log.
+# work directory makes a stub fail.  Everything goes into one ordered log,
+# except "sysctl -n OID": it prints the file oid.OID, fails without one,
+# and is logged to $WORK/reads.
 #   sh tests/sh/test_rcd.sh
 
 NAME=rc.d/rpibt
@@ -21,6 +23,10 @@ toolbox "$BIN" sed cat rm
 for c in rpibtpower rpibtfw rpibtattach service ngctl sysctl; do
 	cat > "$BIN/$c" <<STUB
 #!/bin/sh
+if [ "$c \$1" = "sysctl -n" ]; then
+	echo "\$2" >> "$WORK/reads"
+	exec cat "$WORK/oid.\$2"
+fi
 echo "$c \$*" >> "$LOG"
 for a in "\$@"; do
 	[ ! -e "$WORK/fail.$c.\$a" ] || exit 1
@@ -72,7 +78,12 @@ runRc() {
 lines() { printf '%s\n' "$@"; }
 
 # No stale stack by default: "ngctl info <node>hci:" fails.
-reset() { rm -f "$WORK"/fail.* "$WORK/running"; : > "$WORK/fail.ngctl.info"; }
+reset() {
+	rm -f "$WORK"/fail.* "$WORK"/oid.* "$WORK/running" "$WORK/reads"
+	: > "$WORK/fail.ngctl.info"
+}
+# pinFunc oid function: what bcm2835_gpio reports for a pin.
+pinFunc() { echo "$2" > "$WORK/oid.$1"; }
 POWER="rpibtpower -f /dev/gpioc0 -p 42"
 FW1="rpibtfw -d /dev/cuau0 -s 115200 -D $FW -S auto"
 ATT="rpibtattach -d /dev/cuau0 -s 115200 -n ubt8 -p /var/run/rpibt.pid"
@@ -269,4 +280,49 @@ expectNotIn "rx quiet without a power line: no sysctl" "$LOG" sysctl
 reset; conf
 runRc stop
 expectNotIn "rx quiet off by default" "$LOG" sysctl
+
+# Pin guard: a power pin the firmware gave to an alternate function is
+# refused (pin 42 on a Pi 3 B is alt0, the USB and Ethernet clock).
+PIN42=dev.gpio.0.pin.42.function
+GUARD="warn: rpibt: /dev/gpioc0 pin 42 is alt0, not a power line; set rpibt_power_pin"
+reset; conf; pinFunc $PIN42 alt0
+runRc start
+expectStatus "pin guard: start refused" 1 "$rc"
+expectEq "pin guard: start touches nothing" "$GUARD" "$(cat "$LOG")"
+
+reset; conf rpibt_rx_quiet=YES; pinFunc $PIN42 alt0
+: > "$WORK/running"
+runRc stop
+expectStatus "pin guard: stop fails" 1 "$rc"
+expectEq "pin guard: stop leaves the pin alone" "$(lines \
+    "service bluetooth onestop ubt8" "kill -TERM 4242" "wait_for_pids 4242" \
+    "$QUIET" "$GUARD")" "$(cat "$LOG")"
+
+for f in input output; do
+	reset; conf; pinFunc $PIN42 $f
+	runRc start
+	expectStatus "pin guard: $f pin is driven" 0 "$rc"
+	expectIn "pin guard: $f pin cycled" "$LOG" "$POWER cycle"
+done
+expectEq "pin guard: the SoC pin is asked for" "$(lines $PIN42 $PIN42)" \
+    "$(cat "$WORK/reads")"
+
+reset; conf; pinFunc dev.gpio.1.pin.0.function alt5
+conf rpibt_gpio_device=/dev/gpioc1 rpibt_power_pin=0
+runRc start
+expectStatus "pin guard: unit from the device name" 1 "$rc"
+expectIn "pin guard: names the device" "$LOG" "/dev/gpioc1 pin 0 is alt5"
+
+reset; conf rpibt_gpio_device=/dev/gpioc1 rpibt_power_pin=0
+runRc start
+expectStatus "pin guard: no sysctl (expander), not checked" 0 "$rc"
+
+reset; conf rpibt_gpio_device=/dev/gpio rpibt_power_pin=42
+runRc start
+expectStatus "pin guard: device without a unit, not checked" 0 "$rc"
+expectEq "pin guard: no read without a unit" "" "$(cat "$WORK/reads" 2>/dev/null)"
+
+reset; conf rpibt_power_pin=
+runRc start
+expectEq "pin guard: no read without a power pin" "" "$(cat "$WORK/reads" 2>/dev/null)"
 finish

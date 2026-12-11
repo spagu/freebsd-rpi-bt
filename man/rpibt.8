@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 3, 2026
+.Dd December 11, 2026
 .Dt RPIBT 8
 .Os
 .Sh NAME
@@ -125,8 +125,15 @@ Pin of the power line.
 The default is 42, the Pi Zero 2 W's line.
 Set it to the empty string for no power control.
 On a Pi 3 Model B SoC pin 42 is the clock of the USB hub and Ethernet
-chip: a card moved there from a Zero 2 W with this default detaches both
-at boot.
+chip, and driving it detaches both.
+Before driving the line the script reads
+.Va dev.gpio.N.pin.P.function
+.Pq N from Pa /dev/gpiocN
+and refuses a pin set to an alternate function
+.Pq Dq alt0 No to Dq alt5 :
+start and stop then fail without touching it.
+A controller without that sysctl, such as the firmware GPIO expander,
+is not checked.
 .It Va rpibt_power_flags
 Further
 .Xr rpibtpower 8

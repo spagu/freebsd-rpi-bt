@@ -77,7 +77,7 @@ rpibt_rts_pin="31"
 rpibt_rx_quiet="YES"
 ```
 
-On the Pi 3 B the power line is the Pi 4's (`rpibt_gpio_device="/dev/gpioc1"`, `rpibt_power_pin="0"`, `rpibt_power_flags="-H -I"`) without `-L`; the default pin 42 is its USB and Ethernet clock ([rpibt(8)](man/rpibt.8)).
+On the Pi 3 B the power line is the Pi 4's (`rpibt_gpio_device="/dev/gpioc1"`, `rpibt_power_pin="0"`, `rpibt_power_flags="-H -I"`) without `-L`; the default pin 42 is its USB and Ethernet clock, and `rc.d/rpibt` refuses a pin the firmware set to an alternate function ([rpibt(8)](man/rpibt.8)).
 
 Then `service rpibt start`, `service rpibt status`, `hccontrol -n ubt8hci read_bd_addr`. Every variable: `man rpibt`.
 

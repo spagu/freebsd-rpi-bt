@@ -14,7 +14,9 @@
 #                          one is refused (rpibtfw -c) while dev.uart.N.rclk
 #                          is 0
 #   rpibt_gpio_device      GPIO controller of the power line
-#   rpibt_power_pin        pin of the power line; empty = no power control
+#   rpibt_power_pin        pin of the power line; empty = no power control;
+#                          a pin set to an alternate function (altN) is
+#                          refused, as pin 42 on a Pi 3 B
 #   rpibt_power_flags      extra rpibtpower flags, "-H -I" on the Pi 4
 #   rpibt_rts_pin          SoC pin held low while powered; empty = none
 #   rpibt_rts_gpio_device  GPIO controller of that pin
@@ -77,13 +79,41 @@ rpibt_svcj="NO"
 didAttach=0
 didStack=0
 
+# rpibt_pin_guard: refuse a power pin that the firmware gave to another
+# block.  bcm2835_gpio names the function of each SoC pin in
+# dev.gpio.N.pin.P.function (N from /dev/gpiocN); altN means the pin is
+# not a GPIO.  On a Pi 3 B the default pin 42 is alt0, the clock of the USB
+# hub and Ethernet chip, and driving it detaches both (rpibt(8)).  A
+# controller without that sysctl, such as the firmware expander, is not
+# checked; neither is a pin that is no number.
+rpibt_pin_guard()
+{
+	local unit func
+
+	[ -n "${rpibt_power_pin}" ] || return 0
+	unit=${rpibt_gpio_device##*/gpioc}
+	case ${unit}${rpibt_power_pin} in
+	*[!0-9]*) return 0 ;;
+	esac
+	func=$(sysctl -n "dev.gpio.${unit}.pin.${rpibt_power_pin}.function" \
+	    2>/dev/null) || return 0
+	case ${func} in
+	alt*)
+		warn "rpibt: ${rpibt_gpio_device} pin ${rpibt_power_pin}" \
+		    "is ${func}, not a power line; set rpibt_power_pin"
+		return 1
+		;;
+	esac
+}
+
 # rpibt_power ACTION: on, off, cycle or status of the power line; a no-op
-# without a power pin.
+# without a power pin, refused for a pin in another block's use.
 rpibt_power()
 {
 	local action
 
 	[ -n "${rpibt_power_pin}" ] || return 0
+	rpibt_pin_guard || return 1
 	set -- "$1" -f "${rpibt_gpio_device}" -p "${rpibt_power_pin}" \
 	    ${rpibt_power_flags}
 	if [ -n "${rpibt_rts_pin}" ]; then
@@ -203,6 +233,8 @@ rpibt_start()
 		warn "rpibt: already running"
 		return 1
 	fi
+	# Checked before anything runs, so a refused pin is never touched.
+	rpibt_pin_guard || return 1
 	# The speed check needs no radio: it runs before the power cycle, and
 	# only when a speed change is asked for.
 	[ "${rpibt_speed}" -le 115200 ] 2>/dev/null || stages="speed ${stages}"
