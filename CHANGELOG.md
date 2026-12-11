@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **`patches/uart_dev_mu.diff` part 3: the transmitter is idle once its FIFO is empty** (type-checked against the 15.1 headers, not built on a board, not run). `uart_mu_bus_ipend()` reports `SER_INT_TXIDLE` on `AUX_MU_STAT_REG` bit 8 (transmit FIFO empty) instead of waiting for `LSR_TXIDLE`, and a new `uart_mu_bus_txbusy()` stays true until bit 9 (last bit out). ns8250 splits it the same way: idle on `IIR_TXRDY`, the shift register in `txbusy`. The batch `uart(4)` hands over after `SER_INT_TXIDLE` is up to 8 bytes, so the FIFO has to be empty; `LSR_TXEMPTY` only means room for one byte. The interrupt storm while the last byte shifts out (about 413 thousand interrupts per radio start) should go. Whether ACL links survive this, unlike with the withdrawn `LSR_TXEMPTY` change, is for the board run ([docs/testing.md](docs/testing.md) section 3).
+- **`hw.rpibtmu.txempty` is now `hw.rpibtmu.txdone`** (breaking for anyone who set it). The old switch brought back the withdrawn change. The new one, set to 1, gives the unpatched timing (idle on bit 9) in the same module, for comparison with part 3.
+
 ### Removed
 - **`hw.rpi5bt.gio` and `hw.rpi5bt.gio_state` (breaking for anyone who set them).** The GIO part of `rpi5bt` (gpio(4) provider for BT_ON, `rpi5bt_gio.c`, `rpi5bt_giopin.c`, the layout and write rules of `rpi5btrule`) is gone; `rpi5bt.ko` is the UART only, and `hw.rpi5bt.uart` and `hw.rpi5bt.afe` are unchanged. A loader.conf with `hw.rpi5bt.gio` still loads; the module then logs once that the tunable is removed and that BT_ON comes from `rpigio` (compiled, not run).
 
