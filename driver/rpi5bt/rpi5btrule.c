@@ -27,7 +27,7 @@
 
 /*
  * rpi5bt decisions without kernel dependencies: modes, guards and the
- * state texts.  See rpi5btrule.h and docs/pi5.md; the register rules
+ * state texts of the UART part.  See rpi5btrule.h and docs/pi5.md; the register rules
  * are in rpi5btregs.c.
  */
 
@@ -62,11 +62,9 @@ static const char *const rpi5btGuardTexts[RPI5BT_GUARD_NUM] = {
 	[RPI5BT_GUARD_FIRMWARE] = "boot firmware not on the list",
 	[RPI5BT_GUARD_REVISION] = "SMBIOS SKU is not a Pi 5 revision code",
 	[RPI5BT_GUARD_ACPI] = "not booted with ACPI",
-	[RPI5BT_GUARD_GPIO] = "a GPIO driver is attached",
 	[RPI5BT_GUARD_CHILD] = "no child of nexus0",
 	[RPI5BT_GUARD_RESERVE] = "the register range is not free",
 	[RPI5BT_GUARD_INTR] = "the interrupt could not be mapped",
-	[RPI5BT_GUARD_LAYOUT] = "GIO direction word not as expected",
 };
 
 /* A reported string a (may be absent) equals the expected b. */
@@ -134,7 +132,7 @@ rpi5btRevisionOk(const char *sku)
 
 /*
  * The guards that need no hardware, in order; the first that fails is
- * returned.  The child, the reservation, the interrupt and the layout
+ * returned.  The child, the reservation and the interrupt
  * are checked by the kernel side afterwards.
  */
 enum rpi5btGuard
@@ -155,8 +153,6 @@ rpi5btGuardCheck(const struct rpi5btFacts *f)
 		return (RPI5BT_GUARD_REVISION);
 	if (!f->acpiAttached)
 		return (RPI5BT_GUARD_ACPI);
-	if (f->forGio && f->gpioAttached)
-		return (RPI5BT_GUARD_GPIO);
 	return (RPI5BT_GUARD_OK);
 }
 
@@ -169,7 +165,7 @@ rpi5btGuardText(enum rpi5btGuard guard)
 	return (rpi5btGuardTexts[guard]);
 }
 
-/* The text of a state both parts share; false for the others. */
+/* The text of a state every outcome shares; false for the others. */
 static bool
 rpi5btCommonText(char *buf, size_t len, enum rpi5btState state,
     enum rpi5btGuard guard)
@@ -199,24 +195,6 @@ rpi5btUartText(char *buf, size_t len, enum rpi5btState state,
 		    (unsigned)mcr, (unsigned)lcr, (unsigned)ier);
 	else
 		snprintf(buf, len, "attached");
-}
-
-void
-rpi5btGioText(char *buf, size_t len, enum rpi5btState state,
-    enum rpi5btGuard guard, uint32_t word1, uint32_t word2)
-{
-
-	if (rpi5btCommonText(buf, len, state, guard))
-		return;
-	if (state == RPI5BT_STATE_CHECKED)
-		snprintf(buf, len, "checked: data 0x%08x dir 0x%08x",
-		    (unsigned)word1, (unsigned)word2);
-	else if (state == RPI5BT_STATE_ATTACHED)
-		snprintf(buf, len, "attached: data 0x%08x dir 0x%08x",
-		    (unsigned)word1, (unsigned)word2);
-	else
-		snprintf(buf, len, "failed: before 0x%08x after 0x%08x",
-		    (unsigned)word1, (unsigned)word2);
 }
 
 void

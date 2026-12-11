@@ -26,22 +26,20 @@
  */
 
 /*
- * rpi5bt: what the UART part (rpi5bt_uart.c) and the GIO part
- * (rpi5bt_gio.c) share, implemented in rpi5bt.c.
+ * rpi5bt: what the UART part (rpi5bt_uart.c) and the flow control
+ * class (rpi5bt_afe.c) share, implemented in rpi5bt.c.
  */
 
 #ifndef _RPI5BT_VAR_H_
 #define	_RPI5BT_VAR_H_
 
-/* hw.rpi5bt.uart and hw.rpi5bt.gio, read once per load. */
+/* hw.rpi5bt.uart, read once per load. */
 extern int	rpi5btUartMode;
-extern int	rpi5btGioMode;
 extern char	rpi5btUartState[RPI5BT_TEXT_LEN];
-extern char	rpi5btGioState[RPI5BT_TEXT_LEN];
 
 /*
  * The mode of a part from its tunable; a bad value is logged and is
- * off.  part is "uart" or "gio".
+ * off.  part is "uart".
  */
 enum rpi5btMode	rpi5btModeGet(const char *part, int *mode);
 
@@ -49,7 +47,7 @@ enum rpi5btMode	rpi5btModeGet(const char *part, int *mode);
  * The guards that need no hardware (rpi5btGuardCheck) with the facts
  * of this boot; a failure is logged once with the SMBIOS strings.
  */
-enum rpi5btGuard rpi5btGuardsHold(const char *part, bool forGio);
+enum rpi5btGuard rpi5btGuardsHold(const char *part);
 
 /* A child of nexus0 named name, or NULL; quiet, not yet probed. */
 device_t	rpi5btAddChild(device_t nexus, const char *name);

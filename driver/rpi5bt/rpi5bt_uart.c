@@ -147,7 +147,7 @@ rpi5btUartIdentify(driver_t *driver, device_t parent)
 	mode = rpi5btModeGet("uart", &rpi5btUartMode);
 	if (mode == RPI5BT_MODE_OFF)
 		return;
-	guard = rpi5btGuardsHold("uart", false);
+	guard = rpi5btGuardsHold("uart");
 	if (guard != RPI5BT_GUARD_OK) {
 		rpi5btUartSetState(RPI5BT_STATE_NOT_USED, guard, 0, 0, 0);
 		return;
