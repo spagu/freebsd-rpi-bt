@@ -56,6 +56,16 @@ The two dumps were taken with `dtoverlay=disable-bt` in `config.txt` (aliases an
 | Reach from GENERIC | Yes: `bcm2835_gpio`, `/dev/gpioc0`, pin 42, `gpioctl -f /dev/gpioc0 -c 42 OUT` then `42 1` **[F][R]**. Initial level **[U5]** |
 | With the Wi-Fi line | `WL_ON` is GPIO 41, the next pin of the same controller (`fbsd: bcm2837-rpi-zero-2-w.dts:83`; `cywfm_board.c:38`). `cywfm` takes it low at load, high for the chip's run, and leaves the chip off at release (`cywfm_wlon.c:14`); it touches no other pin of this controller except 34-39 [R: `docs/boards.md:192-194`]. The chip's regulators stay on while either line is high; `WL_ON` low with `BT_ON` high resets only the Wi-Fi section [R: `docs/pi5-wlon-design.md:38-39`, data sheet]. So the radio program holds GPIO 42 high while `cywfm` loads and unloads, and never writes 41. Different set/clear bits, no read-modify-write (`bcm2835_gpio.c:525-527`), so the two cannot corrupt each other **[F]** |
 
+### 3.1a Raspberry Pi 3 Model B (BCM2837, 43430 family)
+
+| Question | Answer |
+| --- | --- |
+| Power line | Line 0 `BT_ON` of the firmware expander `/soc/firmware/expgpio`, `gpioc1` pin 0, as on the Pi 4: `-H -I` [R: Pi 3 B, `dtc` of `bcm2710-rpi-3-b.dtb`, `gpioctl -f /dev/gpioc1 -l`]. As an input after boot it lets the radio power up [R: Pi 3 B, [testing.md](testing.md) section 2n] |
+| SoC GPIO 42 | `ETH_CLK`, the clock of the USB hub and Ethernet chip. Driving it as a GPIO detaches both; `alt0` and a hub reset bring them back [R: Pi 3 B, testing.md 2n]. It is the Zero 2 W's power line and `rc.d/rpibt`'s default |
+| `bluetooth` nodes | Under PL011 and mini UART, both `disabled`, `shutdown-gpios` = expander line 0; `bt_pins` is GPIO 43 [R: `dtc` of `bcm2710-rpi-3-b.dtb`] |
+| RTS at power-up | Either order works: pin 31 low from power-up or raised through it, 3 of 3 each [R: Pi 3 B] |
+| Route A | As on the Zero 2 W: `dts/rpibt-miniuart.dtso`, `core_freq=250`, `rpibtaux` mode 2; patch `BCM43430A1.hcd` [R: Pi 3 B] |
+
 ### 3.2 Raspberry Pi 4 Model B (BCM2711, CYW43455)
 
 | Question | Answer |

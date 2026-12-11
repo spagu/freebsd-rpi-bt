@@ -7,6 +7,11 @@ All notable changes to this project will be documented in this file.
 ### Tested
 - **Bluetooth on the Pi 4** (measured, [docs/testing.md](docs/testing.md) section 2m). The radio on the mini UART route, as on the Zero 2 W, with `core_freq_min=250` added because the Pi 4's core clock otherwise drops to 200 MHz. The patch `BCM4345C0.hcd` loads (323 records, about 6.4 s), `service rpibt` starts and stops the stack 5 of 5, an inquiry finds a device, and with `rpibtaux` in `loader.conf` and `rpibt_enable="YES"` the stack comes up by itself in 3 of 3 boots. Wi-Fi stays associated.
 
+- **Bluetooth on the Pi 3 Model B** (measured, [docs/testing.md](docs/testing.md) section 2n). Same route and patch as on the Zero 2 W (`BCM43430A1.hcd`, about 3.3 s), power line on the firmware expander as on the Pi 4. `service rpibt` 5 of 5 start/stop cycles, inquiry finds 2 devices, the stack starts at boot 3 of 3.
+
+### Found
+- **`rpibt_power_pin`'s default 42 is the Pi 3 B's USB and Ethernet clock.** A Zero 2 W card in a Pi 3 B keeps that default, `rc.d/rpibt` drives the pin, and the USB hub with the Ethernet chip detaches at boot. With the expander line set, none of three boots lost the hub. `rpibt(8)` now says so.
+
 ### Added
 - **`rpibtpower -L`: RTS asserted after power-up.** The RTS pin is held high while the power line rises and through the 150 ms wait, then driven low. The Pi 4's radio powered up with its CTS already asserted answers only HCI_Reset and vendor commands; the Zero 2 W's radio needs the opposite, so it keeps the default. On the Pi 4: `rpibt_power_flags="-H -I -L"`. Host tests: 100% line coverage of `rpibtpower.c`.
 

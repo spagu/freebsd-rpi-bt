@@ -415,9 +415,27 @@ The Wi-Fi driver logged three `flow control stall ... re-joining` lines during t
 
 **State left on the board:** the permanent route of A9. Way back: `cp /boot/loader.conf.pre-pi4bt /boot/loader.conf`, `cp /boot/msdos/config.txt.pre-pi4bt /boot/msdos/config.txt`, `rm /etc/rc.conf.d/rpibt`, `shutdown -r now`; restore `config.txt` together with `loader.conf`, never `loader.conf` alone. If a boot stops: `set hint.uart.1.disabled=1` at the loader's `OK` prompt, as in section 2e (N5).
 
+## 2n. Board run: the radio on the Pi 3 Model B's mini UART
+
+Pi 3 Model B Rev 1.2 (BCM2837), FreeBSD 15.1-RELEASE-p7 GENERIC, booted from the Zero 2 W's card: route A as left by section 2e (overlay, `core_freq=250`, `rpibtaux` in `loader.conf`, `rpibt_enable="YES"`). The Wi-Fi driver of the sibling project was loaded and associated throughout. Measured **[R]** unless marked.
+
+**What the Zero 2 W's settings did on this board.** The card's `/etc/rc.conf.d/rpibt` left `rpibt_power_pin` at its default, 42, on `/dev/gpioc0`. The firmware's `bcm2710-rpi-3-b.dtb` names SoC GPIO 42 `ETH_CLK` and the radio's power line `BT_ON`, line 0 of the firmware expander (`/soc/firmware/expgpio`, `gpioc1` pin 0), as on the Pi 4; `bt_pins` is GPIO 43, as on the Zero 2 W. At boot `rc.d/rpibt` made pin 42 an output and drove it, and in the same second the kernel logged `smsc0: detached` and `uhub1: detached`: the USB hub and the Ethernet chip lost their clock. The radio started anyway (patch loaded, HCI revision 0x1fc), because `BT_ON` was left an input, which powers the radio as on the Pi 4 (section 2c). With pin 42 set back to `alt0` (`sysctl dev.gpio.0.pin.42.function=alt0`) and `usbconfig -d ugen0.2 reset`, the hub, the Ethernet adapter and `ue0` came back.
+
+| # | Step | Result |
+| --- | --- | --- |
+| P1 | `rpibtpower -f /dev/gpioc1 -p 0 -H -I -R /dev/gpioc0 -r 31 cycle`, `rpibtprobe -d /dev/cuau1` (pin 31 low from power-up) | 3 of 3: HCI 7, revision 0x0000, LMP subversion 0x2209, company 0x000f, name `BCM43430A1`, patch file `BCM43430A1.hcd` |
+| P2 | the same with pin 31 high through power-up and low after (the order of `rpibtpower -L`) | 3 of 3 |
+| P3 | `/etc/rc.conf.d/rpibt` with `rpibt_gpio_device="/dev/gpioc1"`, `rpibt_power_pin="0"`, `rpibt_power_flags="-H -I"`, `rpibt_rts_pin="31"`, `rpibt_rx_quiet="YES"`; `onestart`, `read_bd_addr`, `onestop`, five times | 5 of 5, patch load 3268 to 3269 ms; pin 42 stays `alt0`, the Ethernet adapter stays |
+| P4 | inquiry | 2 devices |
+| P5 | three reboots, nothing started by hand | 3 of 3: `rpibtaux: verdict=enable+quiet`, `rpibt is running (node ubt8)`, `read_bd_addr` answers, HCI revision 0x1fc, Wi-Fi associated, pin 42 `alt0`, `ue0` present, no `smsc0: detached` line |
+
+The Pi 3 B's radio answers with either RTS order, unlike the Pi 4's (section 2m). A card moved between boards keeps `rpibt_power_pin`: on any board but the Zero 2 W the default 42 drives a pin that belongs to something else.
+
+**State left on the board:** route A as in section 2e, `/etc/rc.conf.d/rpibt` as in P3 (the Zero 2 W's version beside it as `rpibt.pre-rpi3bt`).
+
 ## 3. Not run yet
 
-Run against the real radio so far: on the Pi 4 with the radio on the mini UART, the patch load, `rc.d/rpibt` 5 stop and start cycles, three unattended boots and an inquiry (section 2m); on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i). Each row below is one board session still needed.
+Run against the real radio so far: on the Pi 3 Model B, five start and stop cycles and three unattended boots on the mini UART (section 2n); on the Pi 4 with the radio on the mini UART, the patch load, `rc.d/rpibt` 5 stop and start cycles, three unattended boots and an inquiry (section 2m); on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i). Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
