@@ -35,7 +35,7 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 | Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded from `loader.conf`), starts at boot: [docs/testing.md](docs/testing.md) section 2e |
 | Pi 3 Model B | 43430 family | yes | runs on the mini UART route as on the Zero 2 W, power line on the firmware expander, starts at boot: [docs/testing.md](docs/testing.md) section 2n |
 | Pi 4 Model B | CYW43455 | yes | runs on the mini UART route (overlay, `core_freq=250` and `core_freq_min=250`, `rpibtaux` loaded from `loader.conf`, `rpibtpower -L`), starts at boot: [docs/testing.md](docs/testing.md) section 2m |
-| Pi 5 Model B | CYW43455 | yes | not run: FreeBSD 15.1 has no driver for its UART or its power-line GPIO; `rpi5bt.ko` adds both, written and host-tested, not yet built or loaded on the board ([docs/pi5.md](docs/pi5.md)) |
+| Pi 5 Model B | CYW43455 | yes | not run: FreeBSD 15.1 has no driver for its UART; `rpi5bt.ko` adds it (built on the board, not loaded) and BT_ON comes from `rpigio` of spagu/freebsd-rpi-soc ([docs/pi5.md](docs/pi5.md)) |
 
 The Wi-Fi radio of the same chips is driven by `cywfm`, a separate module in a separate repository.
 

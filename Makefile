@@ -22,7 +22,7 @@ MAN8=		rpibt.8 rpibtatt.8 rpibtattach.8 rpibtfw.8 rpibtpower.8 rpibtprobe.8
 help:
 	@echo "make module     build driver/ng_h4.ko and driver/rpibtaux/rpibtaux.ko"
 	@echo "                (FreeBSD, kernel sources in /usr/src/sys)"
-	@echo "make module-pi5 build driver/rpi5bt/rpi5bt.ko, Pi 5 UART and BT_ON (FreeBSD arm64)"
+	@echo "make module-pi5 build driver/rpi5bt/rpi5bt.ko, Pi 5 UART (FreeBSD arm64)"
 	@echo "make module-mu  build driver/rpibtmu/rpibtmu.ko, uart_mu with patches/uart_dev_mu.diff"
 	@echo "                (FreeBSD, test of the patch on GENERIC; not installed)"
 	@echo "make module-uart build driver/rpibtuart/rpibtuart.ko, PL011 register and firmware"

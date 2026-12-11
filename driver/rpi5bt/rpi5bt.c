@@ -27,22 +27,19 @@
 
 /*
  * rpi5bt: the Raspberry Pi 5's Bluetooth UART ("uarta") as a uart(4)
- * tty and its BT_ON line (GIO pin 29) through gpio(4), on GENERIC
- * booted by the UEFI firmware with ACPI, whose tables describe neither
- * (docs/pi5.md).  Compiled, not run.
+ * tty, on GENERIC booted by the UEFI firmware with ACPI, whose tables
+ * do not describe it (docs/pi5.md).  Compiled, not run.  BT_ON is not
+ * here: the rpigio module of spagu/freebsd-rpi-soc provides it as pin
+ * 29 of a gpio(4) controller.
  *
- * Two parts, each behind a loader tunable that is 0 (off) by default:
+ * The part is behind a loader tunable that is 0 (off) by default:
  *
  *   hw.rpi5bt.uart  1 check: one read of MCR, LCR and IER, logged;
  *                   2 attach uart(4) to the block (/dev/cuauN).
- *   hw.rpi5bt.gio   1 check: one read of the data and direction words
- *                   of GIO bank 0 and of the pin controller, logged;
- *                   2 hold bank 0 and offer BT_ON as pin 29 of a
- *                   gpio(4) controller, the only pin that can be set.
  *
  * Check mode adds a child of nexus0, reads, and removes the child
  * again before the load returns: nothing stays reserved, nothing is
- * written.  This file holds what both parts share.
+ * written.  This file holds what the UART and flow control code share.
  */
 
 #include <sys/param.h>
@@ -60,20 +57,14 @@
 #include "rpi5bt_var.h"
 
 int	rpi5btUartMode = RPI5BT_MODE_OFF;
-int	rpi5btGioMode = RPI5BT_MODE_OFF;
 char	rpi5btUartState[RPI5BT_TEXT_LEN] = "off";
-char	rpi5btGioState[RPI5BT_TEXT_LEN] = "off";
 
 SYSCTL_NODE(_hw, OID_AUTO, rpi5bt, CTLFLAG_RD | CTLFLAG_MPSAFE, 0,
-    "Raspberry Pi 5 Bluetooth UART and BT_ON (compiled, not run)");
+    "Raspberry Pi 5 Bluetooth UART (compiled, not run)");
 SYSCTL_INT(_hw_rpi5bt, OID_AUTO, uart, CTLFLAG_RDTUN, &rpi5btUartMode, 0,
     "Bluetooth UART at load: 0 off, 1 check only, 2 attach uart(4)");
-SYSCTL_INT(_hw_rpi5bt, OID_AUTO, gio, CTLFLAG_RDTUN, &rpi5btGioMode, 0,
-    "BT_ON on GIO 29 at load: 0 off, 1 check only, 2 gpio(4) provider");
 SYSCTL_STRING(_hw_rpi5bt, OID_AUTO, uart_state, CTLFLAG_RD,
     rpi5btUartState, 0, "What hw.rpi5bt.uart did at this load");
-SYSCTL_STRING(_hw_rpi5bt, OID_AUTO, gio_state, CTLFLAG_RD,
-    rpi5btGioState, 0, "What hw.rpi5bt.gio did at this load");
 
 enum rpi5btMode
 rpi5btModeGet(const char *part, int *mode)
@@ -112,7 +103,7 @@ rpi5btClassAttached(const char *name)
 }
 
 enum rpi5btGuard
-rpi5btGuardsHold(const char *part, bool forGio)
+rpi5btGuardsHold(const char *part)
 {
 	struct rpi5btFacts f;
 	enum rpi5btGuard guard;
@@ -128,8 +119,6 @@ rpi5btGuardsHold(const char *part, bool forGio)
 	f.biosVersion = version;
 	f.sku = sku;
 	f.acpiAttached = rpi5btClassAttached("acpi");
-	f.forGio = forGio;
-	f.gpioAttached = forGio && rpi5btClassAttached("gpio");
 	guard = rpi5btGuardCheck(&f);
 	if (guard != RPI5BT_GUARD_OK)
 		printf("rpi5bt: %s: not used: %s (product \"%s\", firmware "
@@ -187,4 +176,3 @@ rpi5btReadWords(device_t child, uint64_t base, uint32_t size,
 
 MODULE_VERSION(rpi5bt, 1);
 MODULE_DEPEND(rpi5bt, acpi, 1, 1, 1);
-MODULE_DEPEND(rpi5bt, gpiobus, 1, 1, 1);

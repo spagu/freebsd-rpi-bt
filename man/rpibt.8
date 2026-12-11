@@ -253,13 +253,17 @@ rpibt_rts_pin="31"
 rpibt_rx_quiet="YES"
 .Ed
 .Pp
-Pi 5 booted with ACPI: the UART and BT_ON come from
+Pi 5 booted with ACPI: the UART comes from
 .Xr rpi5bt 4
 loaded with
-.Va hw.rpi5bt.uart=2
-and
-.Va hw.rpi5bt.gio=2 ;
-the unit numbers are those of a board with no other
+.Va hw.rpi5bt.uart=2 ,
+BT_ON from
+.Xr rpigio 4
+of spagu/freebsd-rpi-soc loaded with
+.Va hw.rpigio.write=1
+(pin 29 of its
+.Xr gpio 4
+controller); the unit numbers are those of a board with no other
 .Xr uart 4
 than the console and no other
 .Xr gpio 4
@@ -340,4 +344,6 @@ the radio's UART there is the system console until
 is changed.
 The Pi 5's UART has no driver in FreeBSD 15.1;
 .Xr rpi5bt 4
-supplies one and BT_ON, compiled but not yet run.
+supplies one, compiled but not yet run; BT_ON comes from
+.Xr rpigio 4
+of spagu/freebsd-rpi-soc.

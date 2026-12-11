@@ -31,7 +31,7 @@
 #   sh/test_bt_*.sh,     the on-board test scripts tools/*-test.sh on stub commands
 #   sh/test_radio_test*.sh  (bt-stubs.sh, radio-stubs.sh); make coverage adds their
 #                        line coverage (shcover.sh, needs bash)
-#   test_rpi5btrule      driver/rpi5bt/rpi5btrule.c, rpi5btregs.c (Pi 5 module)
+#   test_rpi5btrule      driver/rpi5bt/rpi5btrule.c, rpi5btregs.c (Pi 5 UART module)
 #
 # The tty tests talk to a fake controller behind a pty (fakeradio.c) and
 # inject OS failures through link-time wrappers (wraps.c, -Wl,--wrap).

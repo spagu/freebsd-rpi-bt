@@ -27,10 +27,8 @@
 
 /*
  * Host tests of driver/rpi5bt/rpi5btrule.c: addresses, GSI, MCR, divisor,
- * modes, guards, the GIO word rules and the state texts.
+ * modes, guards and the state texts.
  */
-
-#include <errno.h>
 
 #include "rpi5btrule.h"
 #include "testlib.h"
@@ -44,8 +42,6 @@ testAddresses(void)
 {
 
 	CHECK(rpi5btAcpiAddr(RPI5BT_UART_DTB) == 0x107d50c000ULL);
-	CHECK(rpi5btAcpiAddr(RPI5BT_GIO_DTB) == 0x107d508500ULL);
-	CHECK(rpi5btAcpiAddr(RPI5BT_PINCTRL_DTB) == 0x107d504100ULL);
 	/* URT0: serial@7d001000 in the DTB, 0x107d001000 in the DSDT. */
 	CHECK(rpi5btAcpiAddr(0x7d001000u) == 0x107d001000ULL);
 	CHECK_EQ(rpi5btGsi(RPI5BT_UART_SPI), 308);
@@ -57,7 +53,6 @@ testAddresses(void)
 	CHECK_EQ(rpi5btUartRegOffset(RPI5BT_REG_IER), 0x04);
 	/* The highest 16550 register still fits the 0x20 window. */
 	CHECK(rpi5btUartRegOffset(7) + 4 <= RPI5BT_UART_SIZE);
-	CHECK_EQ(RPI5BT_PINCTRL_WORDS, 12);
 }
 
 /* MCR: bits 7 and 5 go, the rest stays. */
@@ -177,17 +172,11 @@ testGuards(void)
 {
 	struct rpi5btFacts f, good = {
 		"Raspberry Pi 5 Model B", "worproject", "v0.3", BOARD_SKU,
-		true, true, false
+		true
 	};
 
 	f = good;
 	CHECK_EQ(rpi5btGuardCheck(&f), RPI5BT_GUARD_OK);
-	f.forGio = false;
-	f.gpioAttached = true;		/* the UART does not care */
-	CHECK_EQ(rpi5btGuardCheck(&f), RPI5BT_GUARD_OK);
-	f.forGio = true;
-	CHECK_EQ(rpi5btGuardCheck(&f), RPI5BT_GUARD_GPIO);
-	f = good;
 	f.product = NULL;
 	CHECK_EQ(rpi5btGuardCheck(&f), RPI5BT_GUARD_PRODUCT);
 	f.product = "Raspberry Pi 4 Model B";
@@ -206,51 +195,10 @@ testGuards(void)
 	CHECK_EQ(rpi5btGuardCheck(&f), RPI5BT_GUARD_ACPI);
 	CHECK_STR(rpi5btGuardText(RPI5BT_GUARD_OK), "all guards hold");
 	CHECK_STR(rpi5btGuardText(RPI5BT_GUARD_ACPI), "not booted with ACPI");
-	CHECK_STR(rpi5btGuardText(RPI5BT_GUARD_LAYOUT),
-	    "GIO direction word not as expected");
+	CHECK_STR(rpi5btGuardText(RPI5BT_GUARD_RESERVE),
+	    "the register range is not free");
 	CHECK_STR(rpi5btGuardText(RPI5BT_GUARD_NUM), "unknown guard");
 	CHECK_STR(rpi5btGuardText((enum rpi5btGuard)-1), "unknown guard");
-}
-
-/* The GIO rules: layout, word, read-back, caps, flags. */
-static void
-testGio(void)
-{
-	uint32_t dir = 1u << RPI5BT_PIN_PWR;	/* 20 in, the rest out */
-	uint32_t data = (1u << 28) | (1u << 29) | (1u << 20);
-
-	CHECK(rpi5btGioLayoutOk(dir));
-	CHECK(rpi5btGioLayoutOk(dir | 0x3u));
-	CHECK(!rpi5btGioLayoutOk(0));
-	CHECK(!rpi5btGioLayoutOk(dir | (1u << 28)));
-	CHECK(!rpi5btGioLayoutOk(dir | (1u << 29)));
-	CHECK(!rpi5btGioLayoutOk(0xffffffffu));
-
-	CHECK_EQ(rpi5btGioWord(data, 29, false), (1u << 28) | (1u << 20));
-	CHECK_EQ(rpi5btGioWord(data, 29, true), data);
-	CHECK_EQ(rpi5btGioWord(0, 29, true), 1u << 29);
-
-	/* A clean store and read-back. */
-	CHECK(rpi5btGioWriteOk(data, data & ~(1u << 29), dir, 29, false));
-	CHECK(rpi5btGioWriteOk(data & ~(1u << 29), data, dir, 29, true));
-	/* The store did not take. */
-	CHECK(!rpi5btGioWriteOk(data, data, dir, 29, false));
-	/* WL_ON changed underneath: another writer. */
-	CHECK(!rpi5btGioWriteOk(data, data & ~(3u << 28), dir, 29, false));
-	/* The power button (an input) moved: not a conflict. */
-	CHECK(rpi5btGioWriteOk(data, data & ~((1u << 29) | (1u << 20)), dir,
-	    29, false));
-	/* The pin itself is compared even if its dir bit says input. */
-	CHECK(!rpi5btGioWriteOk(0, 0, 1u << 29, 29, true));
-
-	CHECK_EQ(rpi5btGioPinCaps(29), RPI5BT_GPIO_OUTPUT);
-	CHECK_EQ(rpi5btGioPinCaps(28), 0);
-	CHECK_EQ(rpi5btGioPinCaps(0), 0);
-	CHECK_EQ(rpi5btGioSetFlags(29, RPI5BT_GPIO_OUTPUT), 0);
-	CHECK_EQ(rpi5btGioSetFlags(29, 0), EINVAL);
-	CHECK_EQ(rpi5btGioSetFlags(29, 0x1), EINVAL);	/* input */
-	CHECK_EQ(rpi5btGioSetFlags(29, RPI5BT_GPIO_OUTPUT | 0x800), EINVAL);
-	CHECK_EQ(rpi5btGioSetFlags(28, RPI5BT_GPIO_OUTPUT), EINVAL);
 }
 
 static void
@@ -270,22 +218,6 @@ testTexts(void)
 	rpi5btUartText(buf, sizeof(buf), RPI5BT_STATE_ATTACHED,
 	    RPI5BT_GUARD_OK, 0, 0, 0);
 	CHECK_STR(buf, "attached");
-
-	rpi5btGioText(buf, sizeof(buf), RPI5BT_STATE_OFF, RPI5BT_GUARD_OK,
-	    0, 0);
-	CHECK_STR(buf, "off");
-	rpi5btGioText(buf, sizeof(buf), RPI5BT_STATE_NOT_USED,
-	    RPI5BT_GUARD_GPIO, 0, 0);
-	CHECK_STR(buf, "not used: a GPIO driver is attached");
-	rpi5btGioText(buf, sizeof(buf), RPI5BT_STATE_CHECKED,
-	    RPI5BT_GUARD_OK, 0x30100000u, 0x00100000u);
-	CHECK_STR(buf, "checked: data 0x30100000 dir 0x00100000");
-	rpi5btGioText(buf, sizeof(buf), RPI5BT_STATE_ATTACHED,
-	    RPI5BT_GUARD_OK, 0x30100000u, 0x00100000u);
-	CHECK_STR(buf, "attached: data 0x30100000 dir 0x00100000");
-	rpi5btGioText(buf, sizeof(buf), RPI5BT_STATE_FAILED,
-	    RPI5BT_GUARD_OK, 0x30100000u, 0x00100000u);
-	CHECK_STR(buf, "failed: before 0x30100000 after 0x00100000");
 }
 
 int
@@ -298,7 +230,6 @@ main(void)
 	testModes();
 	testRevision();
 	testGuards();
-	testGio();
 	testTexts();
 	return (testDone("test_rpi5btrule"));
 }

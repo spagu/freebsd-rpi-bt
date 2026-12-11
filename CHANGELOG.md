@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- **`hw.rpi5bt.gio` and `hw.rpi5bt.gio_state` (breaking for anyone who set them).** The GIO part of `rpi5bt` (gpio(4) provider for BT_ON, `rpi5bt_gio.c`, `rpi5bt_giopin.c`, the layout and write rules of `rpi5btrule`) is gone; `rpi5bt.ko` is the UART only, and `hw.rpi5bt.uart` and `hw.rpi5bt.afe` are unchanged. A loader.conf with `hw.rpi5bt.gio` still loads but the line does nothing.
+
+### Changed
+- **BT_ON on the Pi 5 comes from `rpigio` of spagu/freebsd-rpi-soc.** Load it with `hw.rpigio.write=1`; `rc.d/rpibt` needs no change (`rpibt_gpio_device=/dev/gpioc0`, `rpibt_power_pin=29`, the unit depends on other gpio controllers). `rpigio` has no `function` sysctl, so the pin guard does not check pin 29 there. `rpi5btrule.c` and `rpi5btregs.c` stay at 100 % in the host tests. Measured on the Pi 5 with `rpigio` loaded: `rc.d/rpibt onestart` on `/dev/gpioc0` pin 29 failed at the patch stage 5 of 5 (`rpi5bt` not loaded, no `/dev/cuau1`) and left pin 29 at 0 each time; `rpi5bt.ko` built without warnings, not loaded. Documentation: `man/rpi5bt.4`, `man/rpibt.8`, `docs/pi5.md`, `docs/hardware.md`.
+
 ### Fixed
 - **`rc.d/rpibt` refuses a power pin in another block's use** (host tests; on a Pi 5 with no GPIO controller, measured: the guard lets the default pin 42 and pin 29 through, start and stop fail at `rpibtpower` opening `/dev/gpioc0`, nothing left running; the refusal itself not yet run on a Pi 3 B). Before driving the power line the script reads `dev.gpio.N.pin.P.function` (`bcm2835_gpio.c:633-647` in FreeBSD 15.1) and fails start and stop without touching a pin set to `alt0` to `alt5`. On a Pi 3 B the default pin 42 is `alt0`, the USB and Ethernet clock, so a Zero 2 W card moved there no longer detaches the hub and Ethernet at boot. Controllers without that sysctl (the firmware expander) are not checked. `tests/sh/test_rcd.sh` covers the refusal, the unit taken from the device name and the unchecked cases.
 
