@@ -68,7 +68,7 @@ BT_ON is provided by the `rpigio` module of spagu/freebsd-rpi-soc (`driver/rpigi
 
 ## 4. The module: `rpi5bt.ko`
 
-One module for the UART. It was a UART part and a GIO part; the GIO part is gone (section 3). Its tunable `hw.rpi5bt.gio` and state `hw.rpi5bt.gio_state` no longer exist: a loader.conf that sets `hw.rpi5bt.gio` has no effect now, and BT_ON needs `rpigio` loaded instead **[C]**.
+One module for the UART. It was a UART part and a GIO part; the GIO part is gone (section 3). Its tunable `hw.rpi5bt.gio` and state `hw.rpi5bt.gio_state` no longer exist: a loader.conf that sets `hw.rpi5bt.gio` has no effect now except one line in the kernel log at load naming `rpigio`, which BT_ON needs instead **[C]**.
 
 | File | Role | State |
 | --- | --- | --- |

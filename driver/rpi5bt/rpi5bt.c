@@ -66,6 +66,20 @@ SYSCTL_INT(_hw_rpi5bt, OID_AUTO, uart, CTLFLAG_RDTUN, &rpi5btUartMode, 0,
 SYSCTL_STRING(_hw_rpi5bt, OID_AUTO, uart_state, CTLFLAG_RD,
     rpi5btUartState, 0, "What hw.rpi5bt.uart did at this load");
 
+/*
+ * hw.rpi5bt.gio was the tunable of the GIO part, which is gone: say so
+ * once at load when it is still set, instead of ignoring it silently.
+ */
+static void
+rpi5btGioGone(void *arg __unused)
+{
+
+	if (testenv("hw.rpi5bt.gio"))
+		printf("rpi5bt: hw.rpi5bt.gio removed: BT_ON comes from "
+		    "rpigio (spagu/freebsd-rpi-soc)\n");
+}
+SYSINIT(rpi5btGioGone, SI_SUB_DRIVERS, SI_ORDER_ANY, rpi5btGioGone, NULL);
+
 enum rpi5btMode
 rpi5btModeGet(const char *part, int *mode)
 {

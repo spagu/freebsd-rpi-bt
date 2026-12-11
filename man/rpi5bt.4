@@ -108,6 +108,12 @@ set to 2.
 .El
 .Pp
 Any other value is logged and treated as 0.
+The former
+.Va hw.rpi5bt.gio
+is removed; if it is still set, the module logs one line at load that
+names
+.Xr rpigio 4 ,
+which drives BT_ON now.
 .Sh SYSCTL VARIABLES
 .Bl -tag -width indent
 .It Va hw.rpi5bt.uart_state
