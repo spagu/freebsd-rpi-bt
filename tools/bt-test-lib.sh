@@ -21,8 +21,20 @@ btService=${RPIBT_SERVICE:-rpibt}
 btNode=${RPIBT_NODE:-ubt8}
 btStackWasUp=0
 
+# btNoTimeout: refuse (status 2) when the parent process is timeout(1).  The
+# stack's daemon, rpibtattach, started by service rpibt, stays in the process
+# group of the script, and timeout kills that whole group when it ends, which
+# leaves the board with an hci node and no ng_h4 node.
+btNoTimeout() {
+	btParent=$(ps -o comm= -p "$PPID" 2> /dev/null)
+	case ${btParent##*/} in
+	timeout) btRefuse "do not run under timeout(1): it kills rpibtattach with the script; run in the foreground or under nohup" ;;
+	esac
+}
+
 # btInit: a private work directory; cleanups run on exit and on INT, TERM, HUP.
 btInit() {
+	btNoTimeout
 	btWork=$(mktemp -d "${TMPDIR:-/tmp}/bt-test.XXXXXX") || return 1
 	trap btCleanup EXIT
 	trap 'exit 130' INT TERM HUP

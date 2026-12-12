@@ -43,6 +43,8 @@ expectIn "entry names the peer" "$W/hcsecd.conf.seen" "bdaddr	$PEER;"
 expectIn "default pin" "$W/hcsecd.conf.seen" 'pin	"0000";'
 expectIn "authentication enabled" "$L" "hccontrol -n ubt8hci write_authentication_enable 1"
 expectIn "hcsecd stopped at exit" "$L" "hcsecd: TERM"
+expectEq "authentication set back off at exit" "hccontrol -n ubt8hci write_authentication_enable 0" "$(grep write_authentication_enable "$L" | tail -n 1)"
+expectEq "authentication off after the run" no "$([ -e "$W/auth" ] && echo yes || echo no)"
 expectIn "sdpd started for the pairing" "$L" "sdpd -d"
 expectIn "sdpd key" "$OUT" "sdpServer=started"
 expectIn "sdpd stopped at exit" "$L" "sdpd: TERM"
@@ -95,11 +97,44 @@ run link-test.sh -a $PEER -c 2 -n 1
 expectStatus "no reply to the pairing ping" 1 "$rc"
 expectIn "pairing fails" "$OUT" "check pairing: 0 of 1 FAILED"
 
+expectEq "authentication off after a failed pairing" no "$([ -e "$W/auth" ] && echo yes || echo no)"
+expectIn "restored after a failed pairing" "$L" "write_authentication_enable 0"
+
 reset
 : > "$W/fail.hcsecd"
 run link-test.sh -a $PEER -c 2 -n 1
 expectStatus "hcsecd stops at once" 1 "$rc"
 expectIn "pairing fails" "$OUT" "check pairing: 0 of 1 FAILED"
+
+# Authentication already on before the run: not touched, not turned off.
+reset
+: > "$W/auth"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "authentication already enabled" 0 "$rc"
+expectNotIn "setting left alone" "$L" "write_authentication_enable"
+expectEq "still enabled" yes "$([ -e "$W/auth" ] && echo yes)"
+
+# The setting cannot be read: not touched at exit either.
+reset
+: > "$W/fail.hccontrol.read_authentication_enable"
+run link-test.sh -a $PEER -c 2 -n 1
+expectNotIn "unreadable setting: no write 0" "$L" "write_authentication_enable 0"
+
+# Under timeout(1) the script refuses before it touches anything.
+reset
+echo timeout > "$W/out.ps"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "parent is timeout" 2 "$rc"
+expectIn "says why" "$OUT" "do not run under timeout"
+expectNotIn "nothing touched" "$L" "service"
+reset
+echo /usr/bin/timeout > "$W/out.ps"
+run link-test.sh -a $PEER -c 2 -n 1 -P
+expectStatus "parent is timeout, full path" 2 "$rc"
+reset
+: > "$W/fail.ps"
+run link-test.sh -a $PEER -c 2 -n 1
+expectStatus "ps unavailable: runs" 0 "$rc"
 
 reset
 printf '44 bytes from x seq_no=0 time=3.0 ms result=0\n44 bytes from x seq_no=1 time=0 ms result=0x4\n' > "$W/out.l2ping.-a.2"
@@ -198,6 +233,7 @@ expectStatus "TERM during the pairing ping" 130 "$?"
 expectIn "pairing l2ping killed by the script" "$L" "l2ping: killed"
 expectIn "hcsecd stopped" "$L" "hcsecd: TERM"
 expectIn "sdpd stopped" "$L" "sdpd: TERM"
+expectEq "authentication off after TERM" "hccontrol -n ubt8hci write_authentication_enable 0" "$(grep write_authentication_enable "$L" | tail -n 1)"
 expectEq "stack stopped again" "service rpibt onestop" "$(tail -n 1 "$L")"
 
 # HUP during the counted l2ping of a run without pairing (INT takes the same
