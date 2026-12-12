@@ -46,9 +46,9 @@
 #include "bthci.h"
 #include "btuart.h"
 #include "hcd.h"
+#include "btwait.h"
 
 #define DEFAULT_SPEED	115200
-#define RESET_WAIT_MS	100	/* settle time after HCI_Reset (docs/chip.md 3) */
 #define ANSWER_MS	2000
 #define NAME_LEN	248
 
@@ -61,7 +61,7 @@ static int quiet;
 static void
 usage(void)
 {
-	fprintf(stderr, "usage: rpibtprobe -d tty [-s speed] [-v] [-q]\n");
+	fprintf(stderr, "usage: rpibtprobe -d tty [-s speed] [-r ms] [-v] [-q]\n");
 	exit(EX_USAGE);
 }
 
@@ -103,9 +103,21 @@ parseSpeed(const char *s)
 	return ((uint32_t)v);
 }
 
-/* HCI_Reset. */
+/* Parse a wait in milliseconds; exits with usage on garbage. */
+static unsigned
+parseWait(const char *s)
+{
+	unsigned ms;
+
+	if (btParseWaitMs(s, &ms) != 0)
+		errx(EX_USAGE, "bad wait '%s': 0 to %u ms", s,
+		    (unsigned)BT_WAIT_MAX_MS);
+	return (ms);
+}
+
+/* HCI_Reset, then waitMs (docs/chip.md 3). */
 static int
-probeReset(struct btUart *u)
+probeReset(struct btUart *u, unsigned waitMs)
 {
 	int err;
 
@@ -113,7 +125,7 @@ probeReset(struct btUart *u)
 	    ANSWER_MS);
 	if (err != BT_OK)
 		return (failStep(u, "HCI_Reset", "reset", err));
-	btSleepMs(RESET_WAIT_MS);
+	btSleepMs(waitMs);
 	printf(quiet ? "reset=ok\n" : "reset:      ok\n");
 	return (0);
 }
@@ -211,15 +223,19 @@ main(int argc, char **argv)
 	struct btUart u;
 	const char *tty = NULL;
 	uint32_t speed = DEFAULT_SPEED;
+	unsigned resetWaitMs = BT_WAIT_RESET_MS;
 	int trace = 0, ch, err, rc = 0, r;
 
-	while ((ch = getopt(argc, argv, "d:qs:v")) != -1) {
+	while ((ch = getopt(argc, argv, "d:qr:s:v")) != -1) {
 		switch (ch) {
 		case 'd':
 			tty = optarg;
 			break;
 		case 'q':
 			quiet = 1;
+			break;
+		case 'r':
+			resetWaitMs = parseWait(optarg);
 			break;
 		case 's':
 			speed = parseSpeed(optarg);
@@ -239,7 +255,7 @@ main(int argc, char **argv)
 		    btErrText(err));
 	u.trace = trace;
 	/* Ask all four even if one fails; report the first failure's code. */
-	r = probeReset(&u);
+	r = probeReset(&u, resetWaitMs);
 	rc = rc ? rc : r;
 	r = probeVersion(&u);
 	rc = rc ? rc : r;

@@ -69,10 +69,10 @@
 #include <unistd.h>
 
 #include "btgpio.h"
+#include "btwait.h"
 
-/* Waits, from docs/chip.md "Power low, then high". */
+/* Wait, from docs/chip.md "Power low, then high"; the settle wait is -w (btwait.h). */
 #define	POWER_LOW_MS		100	/* radio held in reset at least this long */
-#define	POWER_SETTLE_MS		150	/* after the line goes high, before the first command */
 
 #define	DEFAULT_RTS_DEVICE	"/dev/gpioc0"
 
@@ -85,6 +85,7 @@ struct options {
 	int		lateRts;	/* -L: RTS high through power-up, then low */
 	int		preset;		/* -H: configure with a preset level */
 	int		invertRead;	/* -I: invert the read-back always */
+	unsigned	settleMs;	/* -w: wait after the line goes high */
 };
 
 /* Print the usage line and exit. */
@@ -93,7 +94,7 @@ usage(void)
 {
 
 	fprintf(stderr, "usage: rpibtpower -f /dev/gpiocN -p pin [-H] [-I] "
-	    "[-R rtsDevice -r rtsPin [-L]] on|off|cycle|status\n");
+	    "[-R rtsDevice -r rtsPin [-L]] [-w ms] on|off|cycle|status\n");
 	exit(EX_USAGE);
 }
 
@@ -199,7 +200,7 @@ powerOn(const struct options *o, gpio_handle_t handle)
 
 	setRts(o, o->lateRts ? rtsHeld : rtsAsserted);
 	setPower(o, handle, 1);
-	sleepMs(POWER_SETTLE_MS);
+	sleepMs(o->settleMs);
 	if (o->lateRts)
 		setRts(o, rtsAsserted);
 }
@@ -213,7 +214,7 @@ powerOff(const struct options *o, gpio_handle_t handle)
 	setRts(o, rtsReleased);
 }
 
-/* Reset the radio: low for POWER_LOW_MS, high, wait POWER_SETTLE_MS. */
+/* Reset the radio: low for POWER_LOW_MS, high, wait the settle time. */
 static void
 powerCycle(const struct options *o, gpio_handle_t handle)
 {
@@ -260,12 +261,13 @@ powerStatus(const struct options *o, gpio_handle_t handle)
 int
 main(int argc, char **argv)
 {
-	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0, 0 };
+	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0, 0,
+	    BT_WAIT_POWER_MS };
 	gpio_handle_t handle;
 	const char *cmd;
 	int ch, rc;
 
-	while ((ch = getopt(argc, argv, "f:p:HILR:r:")) != -1) {
+	while ((ch = getopt(argc, argv, "f:p:HILR:r:w:")) != -1) {
 		switch (ch) {
 		case 'f':
 			o.device = optarg;
@@ -287,6 +289,11 @@ main(int argc, char **argv)
 			break;
 		case 'r':
 			o.rtsPin = parsePin(optarg, "-r");
+			break;
+		case 'w':
+			if (btParseWaitMs(optarg, &o.settleMs) != 0)
+				errx(EX_USAGE, "bad wait '%s': 0 to %u ms",
+				    optarg, (unsigned)BT_WAIT_MAX_MS);
 			break;
 		default:
 			usage();

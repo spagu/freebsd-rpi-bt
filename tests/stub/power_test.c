@@ -136,6 +136,51 @@ testSoc(void)
 	    "close /dev/gpioc0");
 }
 
+/* -w: the wait after power on, 0 to 10000 ms; the default stays 150. */
+static void
+testSettle(void)
+{
+	static const char *const bad[] = { "-1", "x", "10001", "5ms",
+	    "99999999999999999999" };
+	char line[96];
+	size_t i;
+
+	runFresh("-f /dev/gpioc0 -p 42 -w 0 on");
+	CHECK_EQ(r.status, 0);
+	LOG("open /dev/gpioc0", "flags /dev/gpioc0 42 0x2",
+	    "phys /dev/gpioc0 42 0", "set /dev/gpioc0 42 1",
+	    "phys /dev/gpioc0 42 1", "sleep 0", "close /dev/gpioc0");
+	run("-f /dev/gpioc0 -p 42 -w 2500 on");
+	CHECK_EQ(stubLogCount("sleep 2500000"), 1);
+	run("-f /dev/gpioc0 -p 42 -w 10000 on");
+	CHECK_EQ(stubLogCount("sleep 10000000"), 1);
+	/* cycle: the low time stays 100 ms, the settle wait follows -w. */
+	run("-f /dev/gpioc0 -p 42 -w 40 cycle");
+	CHECK_EQ(r.status, 0);
+	CHECK_EQ(stubLogCount("sleep"), 2);
+	CHECK_EQ(stubLogCount("sleep 100000"), 1);
+	CHECK_EQ(stubLogCount("sleep 40000"), 1);
+	/* With -L the wait is between the line and the late RTS. */
+	run("-f /dev/gpioc1 -p 0 -H -I -L -r 31 -w 60 on");
+	CHECK_EQ(r.status, 0);
+	CHECK_EQ(stubLogCount("sleep 60000"), 1);
+	/* off and status wait for nothing. */
+	run("-f /dev/gpioc0 -p 42 -w 40 off");
+	CHECK_EQ(stubLogCount("sleep"), 0);
+	run("-f /dev/gpioc0 -p 42 -w 40 status");
+	CHECK_EQ(stubLogCount("sleep"), 0);
+	/* Without -w: unchanged. */
+	run("-f /dev/gpioc0 -p 42 on");
+	CHECK_EQ(stubLogCount("sleep 150000"), 1);
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		snprintf(line, sizeof(line), "-f /dev/gpioc0 -p 42 -w %s on",
+		    bad[i]);
+		run(line);
+		failsWith(EX_USAGE, "bad wait");
+		CHECK_EQ(stubLogCount("open"), 0);
+	}
+}
+
 /* Pi 4: expander on gpioc1, preset, inverted read-back. */
 static void
 testExpander(void)
@@ -456,6 +501,7 @@ main(void)
 	installSysctl();
 	testSoc();
 	testExpander();
+	testSettle();
 	testDetect();
 	testRts();
 	testLateRts();

@@ -38,16 +38,6 @@
 #include "bthci.h"
 #include "btuart.h"
 
-/*
- * Waits after the commands that need one: this project's choices, as in
- * docs/chip.md section 3 (steps 3, 8, 10, 11).  The chip's minimums are not
- * stated in any source read [U]; docs/chip.md names the figures other
- * implementations use.
- */
-#define WAIT_AFTER_RESET_MS	100	/* step 3 and 11: after each HCI_Reset */
-#define WAIT_AFTER_MINIDRIVER_MS 50	/* step 8: after Download Minidriver */
-#define WAIT_AFTER_LAUNCH_MS	250	/* step 10: after Launch RAM */
-
 /* Command timeouts: this project's choice, well above the chip's answer time. */
 #define TIMEOUT_CMD_MS		1000
 #define TIMEOUT_RECORD_MS	2000	/* Write RAM and Launch RAM */
@@ -58,6 +48,7 @@
 struct bringCtx {
 	struct btUart *u;
 	const struct btBringupOpts *o;
+	struct btBringupWaits waits;	/* o->waits or the defaults (steps 3, 8, 10, 11) */
 	struct btBringupResult *r;
 	uint8_t *data;			/* the patch file */
 	size_t size;

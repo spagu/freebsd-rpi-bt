@@ -170,6 +170,53 @@ testTraceAndArgs(const char *patch)
 	rigDown(&g);
 }
 
+/* The waits: asked for through opts->waits, the defaults when it is NULL. */
+static void
+testWaits(const char *patch)
+{
+	struct btBringupOpts o;
+	struct btBringupResult res;
+	struct btBringupWaits w;
+	struct rig g;
+
+	memset(&o, 0, sizeof(o));
+	o.patchPath = patch;
+	w.resetMs = 0;
+	w.minidriverMs = 0;
+	w.launchMs = 0;
+	o.waits = &w;
+	rigUp(&g, 1);
+	CHECK_EQ(btBringup(&g.u, &o, &res), BT_OK);
+	CHECK(gap(&g.r, 0, 1) < 50);
+	CHECK(gap(&g.r, 3, 4) < 25);
+	CHECK(gap(&g.r, 7, 8) < 100);
+	CHECK(gap(&g.r, 8, 9) < 50);
+	rigDown(&g);
+
+	w.resetMs = 140;
+	w.minidriverMs = 90;
+	w.launchMs = 300;
+	rigUp(&g, 1);
+	CHECK_EQ(btBringup(&g.u, &o, &res), BT_OK);
+	CHECK(gap(&g.r, 0, 1) >= 140);		/* after the first Reset */
+	CHECK(gap(&g.r, 3, 4) >= 90);
+	CHECK(gap(&g.r, 7, 8) >= 300);
+	CHECK(gap(&g.r, 8, 9) >= 140);		/* after the second Reset */
+	rigDown(&g);
+
+	/* The defaults are the documented figures. */
+	btBringupWaitsDefault(&w);
+	CHECK_EQ(w.resetMs, 100);
+	CHECK_EQ(w.minidriverMs, 50);
+	CHECK_EQ(w.launchMs, 250);
+	rigUp(&g, 1);
+	CHECK_EQ(btBringup(&g.u, &o, &res), BT_OK);
+	CHECK(gap(&g.r, 0, 1) >= 100);
+	CHECK(gap(&g.r, 3, 4) >= 50);
+	CHECK(gap(&g.r, 7, 8) >= 250);
+	rigDown(&g);
+}
+
 int
 main(void)
 {
@@ -183,6 +230,7 @@ main(void)
 	tmpWrite(dir, names[0], file, n, path);
 	testOptions(path);
 	testTraceAndArgs(path);
+	testWaits(path);
 	testPatchDir();
 	tmpClean(dir, names, 1);
 	return (testDone("test_btbringup_opts"));

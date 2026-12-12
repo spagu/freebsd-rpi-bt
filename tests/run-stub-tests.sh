@@ -50,6 +50,7 @@ buildPower() {
 	compile $d "$root/tools/rpibtpower.c" -I"$stub/inc" -I"$root/lib" -Dmain=rpibtpowerMain
 	compile $d "$root/lib/btgpio.c" -I"$root/lib"
 	compile $d "$root/lib/btboard.c" -I"$root/lib" -I"$root/driver"
+	compile $d "$root/lib/btwait.c" -I"$root/lib"
 	compile $d "$root/driver/auxmu.c" -I"$root/driver"
 	compile $d "$stub/power_test.c" -I"$stub"
 	compile $d "$stub/stubrun.c"

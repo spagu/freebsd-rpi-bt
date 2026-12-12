@@ -35,12 +35,23 @@
 #include "btaddr.h"
 #include "bthci.h"
 #include "btuart.h"
+#include "btwait.h"
 
 /*
  * The bring-up of the radio in the numbered order of docs/chip.md section 3:
  * reset, version, patch download, launch, reset, address, optional sleep
  * setting and speed change.
  */
+
+/* The waits after the commands that need one, in milliseconds (btwait.h). */
+struct btBringupWaits {
+	unsigned resetMs;		/* after each HCI_Reset */
+	unsigned minidriverMs;		/* after Download Minidriver */
+	unsigned launchMs;		/* after Launch RAM */
+};
+
+/* Set w to the defaults of btwait.h. */
+void btBringupWaitsDefault(struct btBringupWaits *w);
 
 struct btBringupOpts {
 	const char *patchPath;		/* the file to load; wins over patchDir */
@@ -50,6 +61,7 @@ struct btBringupOpts {
 	uint32_t speed;			/* final speed; 0 or 115200: no change */
 	int setSleepOff;		/* send Set Sleep Mode with mode 0 */
 	int trace;			/* hex of every packet to stderr */
+	const struct btBringupWaits *waits;	/* NULL: the defaults */
 };
 
 struct btBringupResult {
