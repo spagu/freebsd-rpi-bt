@@ -137,6 +137,10 @@ and
 .Cm cycle
 return, in milliseconds, 0 to 10000.
 The default is 150.
+The Pi 4's radio, started with
+.Fl L ,
+answered the first command in 10 of 10 power-ups at 50 ms and at 100 ms
+and in 0 of 10 at 20 ms, 10 ms and 0 ms.
 The low time of
 .Cm cycle
 stays 100 ms.
@@ -190,15 +194,28 @@ known.
 .Sh BUGS
 The Pi 5's power line is on a GPIO block that FreeBSD 15.1 has no driver for;
 the program cannot reach it.
-The pin numbers above are read from the device trees; the Pi Zero 2 W's
-line was read (it reads 0, radio in reset) and driven on the Zero 2 W:
-on, cycle and off, with
+The pin numbers above are read from the device trees.
+The Pi Zero 2 W's line reads 0 with the radio in reset, and
+on, cycle and off with
 .Fl R
 and
 .Fl r
-holding pin 31 low, and the radio answered.
-It has not driven a Pi 4's radio.
+holding pin 31 low brought the radio up there.
+On the Pi 4, line 0 of the firmware expander was driven with
+.Fl H ,
+.Fl I
+and
+.Fl L :
+the radio answered after each power-up, and
+.Cm status
+read 1 with the radio on and 0 with it off, 10 of 10 times each, with and
+without
+.Fl I .
+The expander is recognised by its
+.Va dev.gpio.N.%desc ,
+read on the Pi 4 as
+.Dq Raspberry Pi Firmware GPIO controller .
 The direction check of
 .Cm status
-and the recognition of the expander are built and tested on the host only;
-they have not run on a board.
+has run on a board only for the case of an output; the warning for an input
+was seen once, on a pin of the SoC controller that is not an output.
