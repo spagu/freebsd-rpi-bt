@@ -453,7 +453,52 @@ Pi 3 Model B Rev 1.2 (BCM2837), FreeBSD 15.1-RELEASE-p7 GENERIC, booted from the
 
 The Pi 3 B's radio answers with either RTS order, unlike the Pi 4's (section 2m). A card moved between boards keeps `rpibt_power_pin`: on any board but the Zero 2 W the default 42 drives a pin that belongs to something else.
 
-**State left on the board:** route A as in section 2e, `/etc/rc.conf.d/rpibt` as in P3 (the Zero 2 W's version beside it as `rpibt.pre-rpi3bt`).
+**The pin guard.** `rc.d/rpibt` of this tree refuses a power pin that the firmware gave to another block (the `rpibt_pin_guard` function; it reads `dev.gpio.N.pin.P.function`). On this board `dev.gpio.0.pin.42.function` reads `alt0` before and after every step below. The default pin was tested with a configuration that sets no `rpibt_power_pin`, and with `rpibt_bindir` pointing at stub programs that print a line when called, so that no pin could be driven if the guard failed:
+
+| Step | Result |
+| --- | --- |
+| `service rpibt onestart` with the default pin 42 on `/dev/gpioc0` | refused 3 of 3: `pin 42 is alt0, not a power line; set rpibt_power_pin`, exit 1, no stub called, `ue0` and the USB hub still there |
+| `service rpibt onestart` with the board's own configuration (`gpioc1` pin 0, `-H -I`, pin 31), stop between | started 3 of 3: patch load 3267 to 3268 ms, `read_bd_addr` answers, pin 42 still `alt0`, `ue0` present |
+
+**The data link, no pairing.** The peer is the phone of sections 2h to 2m (prefix 48:01:c5, Bluetooth on, no one at it, no link key stored); a second device (prefix 40:45:da) also answers inquiries.
+
+| Step | Result |
+| --- | --- |
+| `tools/stack-test.sh -I` | 8 of 8 checks: `read_bd_addr` 10 of 10, stable address, `cycle` 10 of 10, error counters 0, `inquiryResponses` 2 |
+| `hccontrol inquiry`, by hand | the phone answered 4 of 4 in one series; one single inquiry before it missed it |
+| `l2ping -c 20 -f`, authentication off | 20 of 20, `result=0`; mean 44.8 ms |
+| `sdpcontrol browse` | 14 records, as in sections 2h and 2m |
+| `RPIBT_L2PING_FLAGS=-f tools/link-test.sh -P` | 8 of 8 checks: `l2ping` 1000 of 1000 (mean 32.5 ms), `sdp` 14 records, `cycleUnderTraffic` 10 of 10, `dropsIn`, `dropsOut` and the cycle sums 0 |
+
+The pairing part of `link-test.sh` is not run here: it needs someone at the phone to type the PIN.
+
+**The mini UART patch on this board.** `make module-mu` on the board builds `rpibtmu.ko` from the tree's patch and the board's `uart_dev_mu.c` without a compiler warning (`-Werror`). It was loaded as in section 2j; `rpibt_rx_quiet="NO"` for the session, because `rpibtaux` finds no `uart` unit while `rpibtmu` holds the device. Interrupts are the `rpibtmu1` count in `vmstat -i` over one `service rpibt onestart`, patch load included (121 records).
+
+| Setting | Interrupts per start | Patch load | `l2ping -c 20 -f` |
+| --- | --- | --- | --- |
+| part 3 of the patch (default, `hw.rpibtmu.txdone=0`) | 4901, 3 of 3 starts | 3243 to 3244 ms | 20 of 20 after each of 3 starts |
+| `hw.rpibtmu.txdone=1` (the unpatched timing) | 439 513 to 439 782, 3 of 3 | 3263 to 3264 ms | 20 of 20 after each of 3 starts |
+
+With part 3 the board's count matches the 4901 that the withdrawn change gave in section 2j, and the link carries data: `link-test.sh -P` 8 of 8 (1000 of 1000, mean 36.9 ms, cycles under traffic 10 of 10) and `stack-test.sh -I` 8 of 8, `rx_overruns` 0. The reading in section 2k, that the withdrawn change broke the link by letting a batch into a FIFO that was not empty, fits this: part 3 sends the next batch only once the FIFO is empty, and the `l2ping` that failed 0 of 20 with the withdrawn change passes. The unpatched timing costs about 90 times the interrupts, as on the Zero 2 W (413 to 419 thousand, sections 2e to 2g).
+
+**Flow control from the patch (`rpibt_flow="YES"`).** Pins 30 and 31 were muxed with `sysctl dev.gpio.0.pin.30.function=alt5` and the same for 31; the overlay on the card still muxes only 32 and 33. `/etc/rc.conf.d/rpibt` had `rpibt_rts_pin` removed and `rpibt_flow="YES"` added. `service rpibt onestart` runs with the radio's CTS released at power-up: the UART holds RTS high while its tty is closed.
+
+| Step | Result |
+| --- | --- |
+| radio start by `service rpibt onestart` | 5 of 5 starts answer, patch load 3243 to 3244 ms; 4901 interrupts in each of the 4 counted |
+| `stty -f /dev/cuau1.lock` | `crtscts` while started, `-crtscts` after each of 4 stops; `.init` the same |
+| pins 30 and 31 after a stop | `alt5`: `rpibtpower` does not take pin 31 back |
+| `l2ping -c 20 -f`, 3 starts | 20 of 20 each time; `l2ping -s 600 -c 20 -f` 20 of 20 each time |
+| `l2ping -c 1000 -f`, 3 runs | 1000 of 1000 each time; `ng_h4` 183 233 bytes received and 171 425 sent over the three runs, no error field in `get_stat` |
+| `tools/link-test.sh -P` | 7 of 8 checks: `l2ping` 999 of 1000 (one reply missing, mean 46.6 ms), `sdp` 14 records, `cycleUnderTraffic` 10 of 10, `dropsIn`, `dropsOut` and the cycle sums 0. The cause of the one missing reply is not known **[U]**; the three 1000-packet runs above lost none |
+| `tools/stack-test.sh -I` | 8 of 8 checks |
+| `dev.rpibtmu.1.rx_overruns` | 0 |
+
+The attach line `RTS iflow, CTS oflow` is printed at every attach of `rpibtmu`, with or without flow control on the tty, so it does not show that flow control is on; the `stty` reading does. The radio of the Pi 3 B answers with RTS released at power-up, as P2 already showed with the GPIO route; the order needs no `-L`.
+
+**Not run on this board:** the pairing; the duplex run with 1 MB each way (it needs the phone's test program started over ADB); `config.txt` and the overlay with pins 30 and 31 in `alt5` after a boot. The overlay was compiled with `dtc` on the board without error; no reboot was made, because that overlay has not booted on any board yet and no serial console is attached to this one.
+
+**State left on the board:** route A as in section 2e, `/etc/rc.conf.d/rpibt` as in P3 (the Zero 2 W's version beside it as `rpibt.pre-rpi3bt`), `rpibtmu` unloaded and the mini UART on the built-in `uart1`, pins 30 and 31 as at the start, `rc.d/rpibt` of this tree installed (the previous copy beside it), `rpibt` running, Wi-Fi associated, `config.txt` and `loader.conf` untouched.
 
 ## 2o. Board run: why the Pi 4's power line powers the radio as an input
 
@@ -491,7 +536,7 @@ Pin 30 read 1 before the change in every trial. In all 29 trials of L1 to L7 `gp
 
 ## 3. Not run yet
 
-Run against the real radio so far: on the Pi 3 Model B, five start and stop cycles and three unattended boots on the mini UART (section 2n); on the Pi 4 with the radio on the mini UART, the patch load, `rc.d/rpibt` 5 stop and start cycles, three unattended boots and an inquiry, and without pairing a data link to a phone: `l2ping` 20 of 20 and 1000 of 1000, SDP browse, `tools/link-test.sh -P` 8 of 8, `tools/stack-test.sh -I` 8 of 8 (section 2m); on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i); on the Pi 4, the LE reads and a passive scan that saw 22 advertisers ([low-energy.md](low-energy.md) section 9). Each row below is one board session still needed.
+Run against the real radio so far: on the Pi 3 Model B, five start and stop cycles and three unattended boots on the mini UART, the pin guard of `rc.d/rpibt` (refused 3 of 3, started 3 of 3), without pairing a data link to a phone (`l2ping` 20 of 20 and 1000 of 1000, SDP browse, `tools/link-test.sh -P` 8 of 8, `tools/stack-test.sh -I` 8 of 8), and `rpibtmu` with parts 3 and 4 of the mini UART patch: 4901 interrupts per start, `l2ping` 20 of 20 with and without flow control (section 2n); on the Pi 4 with the radio on the mini UART, the patch load, `rc.d/rpibt` 5 stop and start cycles, three unattended boots and an inquiry, and without pairing a data link to a phone: `l2ping` 20 of 20 and 1000 of 1000, SDP browse, `tools/link-test.sh -P` 8 of 8, `tools/stack-test.sh -I` 8 of 8 (section 2m); on the Zero 2 W with the radio on the mini UART (section 2e): the power line, the first HCI exchange, the patch load through `rc.d/rpibt` and ten times through `tools/fw-test.sh` (section 2f), `hccontrol read_bd_addr` and `read_local_version_information` behind `ng_h4`, six unattended boots with the route in `loader.conf` and `rpibt_enable="YES"`, and `tools/stack-test.sh -I` twice: 22 starts and stops and an inquiry that finds two devices (section 2g), and a data link to a phone: 1000 `l2ping` replies without authentication, SDP browse, ten stop and start cycles under `l2ping`, with the error counters of the `ng_h4` node at zero (section 2h), and a pairing that holds with `tools/link-test.sh` 9 of 9 including the pairing check, and `rfcomm_sppd` with 1 MB in each direction alone, byte for byte (section 2i); on the Pi 4, the LE reads and a passive scan that saw 22 advertisers ([low-energy.md](low-energy.md) section 9). Each row below is one board session still needed.
 
 | Session | What it needs |
 | --- | --- |
@@ -503,8 +548,9 @@ Run against the real radio so far: on the Pi 3 Model B, five start and stop cycl
 | Coexistence with Wi-Fi: throughput and latency of each side alone and together | the board with the Wi-Fi driver of the sibling project loaded, a second Bluetooth device, a Wi-Fi peer; the open questions are in [coexistence.md](coexistence.md) section 3; method as in `tools/coex-test.sh` (section 4a), whose write of `btc_mode` needs the owner's consent |
 | Pi 4: pairing on route A (`tools/link-test.sh` with pairing, `l2ping -c 20 -f` with authentication on); the rest of the data link ran (section 2m) | the board as left by section 2m; the owner at the phone to type the PIN |
 | Pi 4: route B (radio on the PL011) | the serial console attached and answering; whether the PL011 transmits when it is not the console is the open question of section 2a |
-| `rpibtmu` with part 3 of `patches/uart_dev_mu.diff` (transmitter idle on an empty FIFO, `AUX_MU_STAT_REG` bit 8) | the Zero 2 W on the mini UART route as in 2k. Check: the `uart1` interrupt count of one radio start (2e to 2g: 413 to 419 thousand on the built-in driver; expected near the 4901 of the withdrawn change in 2j), `l2ping -c 20 -f` to the phone 20 of 20 (the withdrawn change gave 0 of 20), and the duplex run of 2k. `hw.rpibtmu.txdone=1` gives the unpatched timing in the same module for comparison. If `l2ping` fails again, the FIFO overrun reading of 2k is wrong: by 2e the transmit interrupt comes only once the FIFO is empty, so bit 8 and bit 5 agree at that moment |
-| Flow control from the patch (`rpibt_flow="YES"`, part 4 of `patches/uart_dev_mu.diff`) | `rpibtmu` on the Zero 2 W; `dts/rpibt-miniuart.dtso` rebuilt and installed, so pins 30 and 31 read `alt5` in `dev.gpio.0.pin.N.function` after boot; `rpibt_rts_pin` removed from `/etc/rc.conf.d/rpibt` (a leftover one gives one warning and is ignored). Check: attach prints `RTS iflow, CTS oflow`; `stty -f /dev/cuau1.lock` shows `crtscts` while started and not after stop; the radio answers after a power-up with RTS released (on the Zero 2 W the GPIO route held it low through power-up, so this is new); interrupt count of one start; `l2ping -c 20 -f` 20 of 20; the duplex run of 2k. Then the same on the Pi 4 without `-L` in `rpibt_power_flags` |
+| `rpibtmu` with part 3 of `patches/uart_dev_mu.diff` (transmitter idle on an empty FIFO, `AUX_MU_STAT_REG` bit 8): the duplex run, and the same count on the Zero 2 W (done on the Pi 3 B, section 2n: 4901 interrupts per start, `l2ping` 20 of 20) | the Zero 2 W on the mini UART route as in 2k, and the phone on ADB for the duplex run of 2k. Check: the `uart1` interrupt count of one radio start (2e to 2g: 413 to 419 thousand on the built-in driver; the Pi 3 B gave 4901) and `l2ping -c 20 -f` to the phone 20 of 20. `hw.rpibtmu.txdone=1` gives the unpatched timing in the same module for comparison |
+| Flow control from the patch (`rpibt_flow="YES"`, part 4 of `patches/uart_dev_mu.diff`): the duplex run, the overlay after a boot, the Zero 2 W and the Pi 4 (done on the Pi 3 B with pins 30 and 31 muxed by `sysctl`, section 2n: radio starts with RTS released, `crtscts` in `.lock` while started, `l2ping` 20 of 20 and 1000 of 1000) | `rpibtmu` on the board; `dts/rpibt-miniuart.dtso` rebuilt and installed, so pins 30 and 31 read `alt5` in `dev.gpio.0.pin.N.function` after boot (a boot with that overlay has not run on any board; a console on the PL011 should be attached); `rpibt_rts_pin` removed from `/etc/rc.conf.d/rpibt` (a leftover one gives one warning and is ignored). Check: the radio answers after a power-up with RTS released (on the Zero 2 W the GPIO route held it low through power-up, so this is new there); `stty -f /dev/cuau1.lock` shows `crtscts` while started and not after stop; the duplex run of 2k. On the Pi 4 the same without `-L` in `rpibt_power_flags` |
+| Pi 3 B: pairing with `tools/link-test.sh`, and the duplex run with 1 MB each way | the board as left by section 2n; the owner at the phone to type the PIN and to start the phone's test program over ADB |
 | Pi 5 | nothing to run: FreeBSD 15.1 has no driver for the UART the radio sits on |
 
 ## 4. On-board test scripts
