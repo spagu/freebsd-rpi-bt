@@ -70,6 +70,12 @@ btOnExit 'btStopBg pingPid'
 btOnExit 'btStopBg hcsecdPid'
 btOnExit 'btStopBg sdpdPid'
 
+# authRestore: authentication off again, if this script turned it on.
+authSet=0
+authRestore() {
+	[ "$authSet" != 1 ] || btHci write_authentication_enable 0
+}
+
 # pingCount file: replies of l2ping with result=0 in its output.
 pingCount() {
 	grep -c 'bytes from .*result=0\([^x0-9a-fA-F]\|$\)' "$1"
@@ -137,7 +143,18 @@ device {
 EOF
 	hcsecd -d -f "$conf" > "$btWork/hcsecd.out" 2>&1 &
 	hcsecdPid=$!
-	btHciRead write_authentication_enable 1 > /dev/null 2>&1
+	# Authentication is turned off again at exit, but only when it was read
+	# as disabled here; one already enabled is left alone, and so is one
+	# that cannot be read (turned on, never turned off by this script).
+	authWas=unknown
+	if btHciRead read_authentication_enable; then
+		if printf '%s\n' "$hciOut" | grep -qi 'disabled'; then authWas=off; else authWas=on; fi
+	fi
+	if [ "$authWas" = off ]; then
+		authSet=1
+		btOnExit authRestore
+	fi
+	[ "$authWas" = on ] || btHciRead write_authentication_enable 1 > /dev/null 2>&1
 	pingRun "$btWork/pair.out" -c 1
 	paired=0
 	if [ "$(pingCount "$btWork/pair.out")" -ge 1 ] && kill -0 "$hcsecdPid" 2> /dev/null; then

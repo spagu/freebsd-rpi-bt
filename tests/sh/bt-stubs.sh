@@ -112,6 +112,11 @@ read_buffer_size) printf 'Max. ACL packet size: 1021 bytes\nNumber of ACL packet
 le_read_buffer_size) printf 'ACL data packet length: 0\nNumber of ACL data packets: 0\n' ;;
 read_le_host_support) echo 'LE Host support: 0x01' ;;
 le_read_local_supported_features) echo 'LE Features:  0x1' ;;
+read_authentication_enable)
+	if [ -e "$W/auth" ]; then echo 'Authentication Enable: Enabled'; else echo 'Authentication Enable: Disabled'; fi ;;
+write_authentication_enable)
+	eval "last=\${$#}"
+	if [ "$last" = 1 ]; then : > "$W/auth"; else rm -f "$W/auth"; fi ;;
 le_enable) echo 'LE enabled' ;;
 le_scan) printf 'Scan 1\nScan result, num_reports: 1\nBD_ADDR b8:27:eb:aa:bb:cc\nScan complete\n' ;;
 le_set_advertising_enable)
@@ -161,6 +166,15 @@ trap 'echo "sdpd: TERM" >> "$L"; exit 0' TERM
 while :; do "$REALSLEEP" 0.1; done
 BODY
 
+# ps: the command name of the parent, not logged (every script asks it once);
+# out.ps replaces it, fail.ps makes it fail.
+cat > "$BIN/ps" << 'PS'
+#!/bin/sh
+[ ! -e "$W/fail.ps" ] || exit 1
+cat "$W/out.ps" 2> /dev/null || echo sh
+PS
+chmod +x "$BIN/ps"
+
 mkStub pgrep << 'BODY'
 [ -e "$W/$2.running" ]
 BODY
@@ -207,7 +221,7 @@ reset() {
 	    RPIBT_FIRMWARE_DIR RPIBT_FIRMWARE_FILE RPIBT_BDADDR RPIBT_ALLOW_CONSOLE RPIBT_SERVICE \
 	    RPIBT_NODE RPIBT_L2PING_FLAGS RPIBT_PIN RPIBT_BTC_SYSCTL RPIBT_NC_FLAGS
 	rm -f "$W"/fail.* "$W"/failonce.* "$W"/out.* "$W"/rc.* "$W"/n.* "$W"/up \
-	    "$W"/hcsecd.* "$W"/sdpd.* "$W"/sysctl.* "$W"/noassoc "$W"/hang.* "$W"/rate.* "$W"/ddcount
+	    "$W"/hcsecd.* "$W"/sdpd.* "$W"/auth "$W"/sysctl.* "$W"/noassoc "$W"/hang.* "$W"/rate.* "$W"/ddcount
 	: > "$L"
 }
 
