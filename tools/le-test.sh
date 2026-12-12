@@ -5,17 +5,19 @@
 #
 # On-board Low Energy test, run as root; the steps of docs/low-energy.md
 # "Test plan for a working radio" that base FreeBSD 15.1 can do:
-#   le-test.sh [-a leAddr] [-t public|random] [-s scanCount] [-N node] [-A]
-# Controller reads, le_enable, a scan, the neighbour cache, advertising on
-# and off, and with -a a connection to a Low Energy device, the connection
-# list and the disconnect.  Without -a the connection steps are skipped
-# (key skipped=connect).  With -a and rpibtatt(8) on PATH, a last step opens
-# the ATT channel over an L2CAP socket (the stack makes its own link), does
-# the Exchange MTU and reads the Device Name (check attExchange, keys attMtu
-# and attName); without rpibtatt the step is left out.  The stack is
-# left running or stopped as it was found; advertising is switched off and
-# an open connection is dropped at exit, INT, TERM, HUP.  Never edits config.txt
-# or any boot file.  Addresses are masked in the output unless -A.
+#   le-test.sh [-a leAddr] [-t public|random] [-s scanSeconds] [-N node] [-A]
+# Controller reads, le_enable, a passive scan (le_set_scan_param and
+# le_set_scan_enable, then read_neighbor_cache; hccontrol le_scan and
+# le_connect never return on arm64), advertising on and off, and with -a a
+# connection to a Low Energy device.  The connection is rpibtatt(8): the
+# stack makes its own link for the L2CAP socket on the ATT channel, the
+# program does the Exchange MTU and reads the Device Name (check attExchange,
+# keys attMtu and attName).  Without -a the step is skipped (key
+# skipped=connect); with -a and no rpibtatt on PATH, key skipped=att.  Every
+# external command runs under timeout(1), so the script cannot hang.  The
+# stack is left running or stopped as it was found; scanning and advertising
+# are switched off at exit, INT, TERM, HUP.  Never edits config.txt or any
+# boot file.  Addresses are masked in the output unless -A.
 #
 # Environment: RPIBT_SERVICE rpibt, RPIBT_NODE ubt8 (-N overrides).
 # Output and keys: docs/testing.md, "On-board test scripts".
@@ -31,14 +33,16 @@ btName=le-test
 
 leAddr=
 addrType=public
-scanCount=10
-usage="le-test.sh [-a leAddr] [-t public|random] [-s scanCount] [-N node] [-A]"
+scanSeconds=10
+cmdLimit=15	# s: one hccontrol or service call
+attLimit=60	# s: rpibtatt (its own ATT wait is 30 s)
+usage="le-test.sh [-a leAddr] [-t public|random] [-s scanSeconds] [-N node] [-A]"
 
 while getopts a:t:s:N:A opt; do
 	case $opt in
 	a) leAddr=$OPTARG ;;
 	t) addrType=$OPTARG ;;
-	s) scanCount=$OPTARG ;;
+	s) scanSeconds=$OPTARG ;;
 	N) btNode=$OPTARG ;;
 	A) btUnmask=1 ;;
 	*) btUsage "$usage" ;;
@@ -47,12 +51,18 @@ done
 shift $((OPTIND - 1))
 [ $# -eq 0 ] || btUsage "$usage"
 case $addrType in public | random) ;; *) btUsage "$usage" ;; esac
-btNumber "$scanCount" || btUsage "$usage"
+btNumber "$scanSeconds" || btUsage "$usage"
+
+# Every external command goes through timeout(1); these replace the library's
+# own calls of the same names (btHciRead, btStackSave and the rest use them).
+btHci() { timeout "$cmdLimit" hccontrol -n "${btNode}hci" "$@"; }
+btStackIsUp() { timeout "$cmdLimit" service "$btService" onestatus > /dev/null 2>&1; }
+btStackStart() { timeout "$cmdLimit" service "$btService" onestart > /dev/null 2>&1; }
+btStackStop() { timeout "$cmdLimit" service "$btService" onestop > /dev/null 2>&1; }
 
 btInit || btRefuse "no work directory"
 btStackSave
-handle=
-btOnExit '[ -z "$handle" ] || btHciRead disconnect "$handle" 0x13'
+btOnExit 'btHci le_set_scan_enable disable'
 btOnExit 'btHci le_set_advertising_enable disable'
 
 # leStep label expected command...: run an hccontrol command; one result line.
@@ -89,32 +99,29 @@ if printf '%s\n' "$hciOut" | grep -q 'LE Host support: *0x00'; then
 fi
 leStep leReadFeatures 'LE Features' le_read_local_supported_features
 leStep leEnable 'LE enabled' le_enable enable
-if leStep leScan 'Scan complete' le_scan -a -v -n "$scanCount"; then
-	reports=$(printf '%s\n' "$hciOut" | grep -c 'Scan result')
-	btKey scanReports "$reports"
-	if [ "$reports" -ge 1 ]; then seen=1; else seen=0; fi
-	btCheck leScanSeen "$seen" 1 "no Low Energy device answered the scan"
+# Passive scan, 100 ms interval and 50 ms window as measured on the Pi 4;
+# the advertisers come from the neighbour cache.  A failed enable leaves the
+# disable to the exit handler (nothing is scanning).
+leStep scanParam '' le_set_scan_param passive 100 50 public all
+if [ "$good" = 1 ] && leStep scanEnable 'LE Scan: Enabled' le_set_scan_enable enable; then
+	timeout "$((scanSeconds + 5))" sleep "$scanSeconds"
+	leStep scanDisable 'LE Scan: Disabled' le_set_scan_enable disable
+	if leStep readNeighborCache '' read_neighbor_cache; then
+		reports=$(printf '%s\n' "$hciOut" | grep -cE '([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}')
+		btKey scanReports "$reports"
+		if [ "$reports" -ge 1 ]; then seen=1; else seen=0; fi
+		btCheck leScanSeen "$seen" 1 "no Low Energy device answered the scan"
+	fi
 fi
-leStep readNeighborCache '' read_neighbor_cache
 leStep advertisingParam '' le_set_advertising_param
 leStep advertisingData '' le_set_advertising_data -n rpibt -f 06
 leStep advertisingEnable 'LE Advertising enabled' le_set_advertising_enable enable
 leStep advertisingDisable 'LE Advertising disabled' le_set_advertising_enable disable
 
-if [ -n "$leAddr" ]; then
-	if leStep leConnect 'Handle:' le_connect -a "$leAddr" -t "$addrType" -v; then
-		handle=$(printf '%s\n' "$hciOut" | sed -n 's/^ *Handle: *\([0-9]*\).*/\1/p' | head -n 1)
-		leStep readConnectionList "${handle:-?}" read_connection_list
-		if leStep disconnect '' disconnect "$handle" 0x13; then handle=; fi
-	fi
-else
-	btKey skipped connect
-fi
-
 # attStep: rpibtatt -q -n to the peer; one check, the MTU in use and
 # whether the name was read (ok or error) as keys.
 attStep() {
-	attOut=$(rpibtatt -q -n -a "$leAddr" -t "$addrType" 2>&1)
+	attOut=$(timeout "$attLimit" rpibtatt -q -n -a "$leAddr" -t "$addrType" 2>&1)
 	attRc=$?
 	if [ "$attRc" = 0 ]; then good=1; else good=0; fi
 	btCheck attExchange "$good" 1 \
@@ -123,7 +130,11 @@ attStep() {
 	btKey attName "$(btKv name "$attOut")"
 }
 
-if [ -n "$leAddr" ] && command -v rpibtatt > /dev/null 2>&1; then
+if [ -z "$leAddr" ]; then
+	btKey skipped connect
+elif command -v rpibtatt > /dev/null 2>&1; then
 	attStep
+else
+	btKey skipped att
 fi
 btSummary
