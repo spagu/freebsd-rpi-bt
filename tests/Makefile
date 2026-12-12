@@ -13,7 +13,7 @@
 #
 #   test_h4frame, test_h4frame_rules   driver/h4frame.c
 #   test_auxmu           driver/auxmu.c (mini UART: rpibtaux verdicts, quiet requests, baud)
-#   test_bthci, test_btaddr, test_hcd, test_btplan   the pure lib files
+#   test_bthci, test_btaddr, test_hcd, test_btplan, test_btwait   the pure lib files
 #   test_btuart          lib/btuart.c   (command cycle, pty fake radio)
 #   test_btuartfault     lib/btuart.c   (full queue, injected OS failures)
 #   test_btuartline      lib/btuartline.c (open, speed, close)
@@ -73,7 +73,7 @@ WRAP =		-Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=poll \
 LDLIBS =		$(COVLIB) -lpthread
 
 # Objects of the code under test, built once with coverage.
-PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o
+PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o $(B)/btwait.o
 PL011 =		$(B)/pl011regs.o
 BOARD =		$(B)/btboard.o $(B)/auxmu.o
 GPIO =		$(B)/btgpio.o
@@ -83,7 +83,7 @@ BRING =		$(B)/btbringup.o $(B)/btbringuptail.o $(B)/btpatchfile.o
 RADIO =		$(B)/fakeradio.o $(B)/fakeanswer.o $(B)/wraps.o
 
 ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_auxmu $(B)/test_bthci \
-		$(B)/test_btaddr $(B)/test_hcd $(B)/test_btplan \
+		$(B)/test_btaddr $(B)/test_hcd $(B)/test_btplan $(B)/test_btwait \
 		$(B)/test_btuart $(B)/test_btuartfault $(B)/test_btuartline $(B)/test_btuartutil \
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
 		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
@@ -114,7 +114,7 @@ test: $(ALL)
 	    else sh run-stub-tests.sh || exit 1; fi; fi
 
 coverage: test
-	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd auxmu btplan pl011regs rpi5btrule rpi5btregs \
+	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd auxmu btplan btwait pl011regs rpi5btrule rpi5btregs \
 	    btatt
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
 	    btbringuptail btpatchfile btboard btgpio rpibtfw rpibtprobe
@@ -148,6 +148,9 @@ $(B)/hcd.o: $(LIB)/hcd.c $(LIB)/hcd.h $(LIB)/bthci.h
 $(B)/btplan.o: $(LIB)/btplan.c $(LIB)/btplan.h $(LIB)/hcd.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btplan.o $(LIB)/btplan.c
+$(B)/btwait.o: $(LIB)/btwait.c $(LIB)/btwait.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btwait.o $(LIB)/btwait.c
 $(B)/btuart.o: $(LIB)/btuart.c $(LIB)/btuart.h $(LIB)/btuartint.h $(DRIVER)/h4frame.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btuart.o $(LIB)/btuart.c
@@ -226,6 +229,9 @@ $(B)/test_hcd: test_hcd.c testlib.h sha256.h $(B)/hcd.o $(B)/btplan.o
 $(B)/test_btplan: test_btplan.c testlib.h $(B)/btplan.o $(B)/btaddr.o $(B)/hcd.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_btplan test_btplan.c $(B)/btplan.o $(B)/btaddr.o $(B)/hcd.o $(LDLIBS)
+$(B)/test_btwait: test_btwait.c testlib.h $(B)/btwait.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btwait test_btwait.c $(B)/btwait.o $(LDLIBS)
 $(B)/test_btuart: test_btuart.c $(HDRS) $(PURE) $(TTY) $(RADIO)
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_btuart test_btuart.c $(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(TTY) $(RADIO) $(WRAP) $(LDLIBS)

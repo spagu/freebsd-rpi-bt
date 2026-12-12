@@ -159,6 +159,63 @@ testFwUsage(void)
 	CHECK_EQ(r.status, EX_IOERR);
 }
 
+/* rpibtfw: -r, -m and -l take milliseconds from 0 to 10000, nothing else. */
+static void
+testFwWaitUsage(void)
+{
+	static const char *const bad[] = { "-r -1", "-m abc", "-l 10001",
+	    "-r ''", "-l 5ms", "-m 99999999999" };
+	size_t i;
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		runTool(rpibtfwMain, "-d %s -f %s %s", ttyLink, patch, bad[i]);
+		CHECK_EQ(r.status, EX_USAGE);
+		CHECK(has(r.err, "bad wait"));
+		CHECK_EQ(r.out[0], '\0');
+	}
+	/* Refused before the line is touched, also with -n and -c. */
+	runTool(rpibtfwMain, "-n -f %s -r x", patch);
+	CHECK_EQ(r.status, EX_USAGE);
+	runTool(rpibtfwMain, "-c -d %s -s 921600 -l x", ttyLink);
+	CHECK_EQ(r.status, EX_USAGE);
+	CHECK(has(r.err, "bad wait"));
+}
+
+/* rpibtfw: the three waits are the ones asked for; the defaults stay. */
+static void
+testFwWaits(void)
+{
+	/* Commands: 0 Reset, 3 Download Minidriver, 7 Launch RAM, 8 Reset. */
+	radioPlain();
+	runTool(rpibtfwMain, "-d %s -f %s -r 0 -m 0 -l 0", ttyLink, patch);
+	CHECK_EQ(r.status, 0);
+	CHECK(gap(&g.r, 0, 1) < 50);
+	CHECK(gap(&g.r, 3, 4) < 25);
+	CHECK(gap(&g.r, 7, 8) < 100);
+	CHECK(gap(&g.r, 8, 9) < 50);
+	CHECK(has(r.out, "records sent: 4\n"));
+	radioDown();
+
+	radioPlain();
+	runTool(rpibtfwMain, "-d %s -f %s -r 150 -m 120 -l 310 -q", ttyLink,
+	    patch);
+	CHECK_EQ(r.status, 0);
+	CHECK(gap(&g.r, 0, 1) >= 150);
+	CHECK(gap(&g.r, 3, 4) >= 120);
+	CHECK(gap(&g.r, 7, 8) >= 310);
+	CHECK(gap(&g.r, 8, 9) >= 150);
+	radioDown();
+
+	/* One wait alone: the others keep their defaults. */
+	radioPlain();
+	runTool(rpibtfwMain, "-d %s -f %s -l 0", ttyLink, patch);
+	CHECK_EQ(r.status, 0);
+	CHECK(gap(&g.r, 0, 1) >= 100);
+	CHECK(gap(&g.r, 3, 4) >= 50);
+	CHECK(gap(&g.r, 7, 8) < 100);
+	radioDown();
+}
+
 /* rpibtfw -n: the file check, prose and -q. */
 static void
 testFwCheckFile(void)
@@ -509,6 +566,31 @@ testProbe(void)
 	runTool(rpibtprobeMain, "-d %s", ttyLink);
 	CHECK_EQ(r.status, EX_UNAVAILABLE);
 	radioDown();
+
+	/* The default wait without -r. */
+	radioPlain();
+	runTool(rpibtprobeMain, "-d %s", ttyLink);
+	CHECK(gap(&g.r, 0, 1) >= 100);
+	radioDown();
+
+	/* -r: the wait after Reset, 0 to 10000 ms. */
+	radioPlain();
+	runTool(rpibtprobeMain, "-d %s -r 0", ttyLink);
+	CHECK_EQ(r.status, 0);
+	CHECK(gap(&g.r, 0, 1) < 50);
+	radioDown();
+	radioPlain();
+	runTool(rpibtprobeMain, "-d %s -r 180 -q", ttyLink);
+	CHECK_EQ(r.status, 0);
+	CHECK(gap(&g.r, 0, 1) >= 180);
+	radioDown();
+	runTool(rpibtprobeMain, "-d %s -r -1", ttyLink);
+	CHECK_EQ(r.status, EX_USAGE);
+	CHECK(has(r.err, "bad wait"));
+	runTool(rpibtprobeMain, "-d %s -r 10001", ttyLink);
+	CHECK_EQ(r.status, EX_USAGE);
+	runTool(rpibtprobeMain, "-d %s -r x", ttyLink);
+	CHECK_EQ(r.status, EX_USAGE);
 }
 
 int
@@ -528,8 +610,10 @@ main(void)
 	setenv("PATH", dir, 1);
 
 	testFwUsage();
+	testFwWaitUsage();
 	testFwCheckFile();
 	testFwBringup();
+	testFwWaits();
 	testFwSerial();
 	testFwRefusal();
 	testFwFailure();

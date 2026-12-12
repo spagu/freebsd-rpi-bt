@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 3, 2026
+.Dd December 12, 2026
 .Dt RPIBTFW 8
 .Os
 .Sh NAME
@@ -15,6 +15,9 @@
 .Op Fl a Ar addr
 .Op Fl S Ar serial | Cm auto
 .Op Fl s Ar speed
+.Op Fl r Ar ms
+.Op Fl m Ar ms
+.Op Fl l Ar ms
 .Op Fl z
 .Op Fl n
 .Op Fl v
@@ -123,6 +126,23 @@ There a speed is refused when that divisor misses it by more than 2%;
 230400, 460800 and 921600 pass, 1000000 and 3000000 do not.
 A tty that is not a numbered UART, or a clock that cannot be read, is not
 a reason to refuse.
+.It Fl r Ar ms
+The wait after each HCI_Reset, before the next command, in milliseconds,
+0 to 10000.
+The default is 100.
+.It Fl m Ar ms
+The wait after Download Minidriver, before the first patch record, in
+milliseconds, 0 to 10000.
+The default is 50.
+.It Fl l Ar ms
+The wait after Launch RAM, before the second reset, in milliseconds,
+0 to 10000.
+The default is 250.
+.Pp
+The three waits can be shortened to find the least the radio needs; a wait
+that is too short shows as a failed stage.
+Values outside the range are refused with a usage error before the line is
+opened.
 .It Fl z
 Send Set Sleep Mode with the mode 0.
 .It Fl n

@@ -40,6 +40,7 @@
 #include "btboard.h"
 #include "btbringup.h"
 #include "btuart.h"
+#include "btwait.h"
 #include "hcd.h"
 
 #define DEFAULT_DIR	"/usr/local/share/rpibt/firmware"
@@ -50,7 +51,8 @@ static void
 usage(void)
 {
 	fprintf(stderr, "usage: rpibtfw -d tty [-f file | -D dir] [-a addr] "
-	    "[-S serial|auto] [-s speed] [-z] [-n] [-v] [-q]\n"
+	    "[-S serial|auto] [-s speed] [-r ms] [-m ms] [-l ms] [-z] [-n] "
+	    "[-v] [-q]\n"
 	    "       rpibtfw -c -d tty -s speed [-q]\n"
 	    "       rpibtfw -n -f file [-q]\n");
 	exit(EX_USAGE);
@@ -67,6 +69,18 @@ parseSpeed(const char *text)
 	if (*text == '\0' || *end != '\0' || v == 0 || v > 4000000UL)
 		errx(EX_USAGE, "bad speed '%s'", text);
 	return ((uint32_t)v);
+}
+
+/* Parse a wait argument (milliseconds, 0 to BT_WAIT_MAX_MS), exit on junk. */
+static unsigned
+parseWait(const char *text)
+{
+	unsigned ms;
+
+	if (btParseWaitMs(text, &ms) != 0)
+		errx(EX_USAGE, "bad wait '%s': 0 to %u ms", text,
+		    (unsigned)BT_WAIT_MAX_MS);
+	return (ms);
 }
 
 /* Milliseconds between two monotonic readings. */
@@ -222,6 +236,7 @@ int
 main(int argc, char *argv[])
 {
 	struct btBringupOpts opts;
+	struct btBringupWaits waits;
 	struct btBringupResult res;
 	struct btUart uart;
 	struct btAddr addr;
@@ -232,7 +247,9 @@ main(int argc, char *argv[])
 	int ch, rc, noSend = 0, lineOnly = 0, quiet = 0;
 
 	memset(&opts, 0, sizeof(opts));
-	while ((ch = getopt(argc, argv, "a:cd:D:f:nqS:s:vz")) != -1) {
+	btBringupWaitsDefault(&waits);
+	opts.waits = &waits;
+	while ((ch = getopt(argc, argv, "a:cd:D:f:l:m:nqr:S:s:vz")) != -1) {
 		switch (ch) {
 		case 'a':
 			if (btAddrParse(optarg, &addr) != 0)
@@ -251,11 +268,20 @@ main(int argc, char *argv[])
 		case 'f':
 			file = optarg;
 			break;
+		case 'l':
+			waits.launchMs = parseWait(optarg);
+			break;
+		case 'm':
+			waits.minidriverMs = parseWait(optarg);
+			break;
 		case 'n':
 			noSend = 1;
 			break;
 		case 'q':
 			quiet = 1;
+			break;
+		case 'r':
+			waits.resetMs = parseWait(optarg);
 			break;
 		case 'S':
 			opts.serial = optarg;

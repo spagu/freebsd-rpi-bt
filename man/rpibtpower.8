@@ -15,6 +15,7 @@
 .Op Fl H
 .Op Fl I
 .Op Fl R Ar rtsDevice Fl r Ar rtsPin Op Fl L
+.Op Fl w Ar ms
 .Cm on | off | cycle | status
 .Sh DESCRIPTION
 The
@@ -31,7 +32,9 @@ The commands are:
 .It Cm on
 Hold the RTS pin low if
 .Fl r
-is given, drive the power line high, then wait 150 ms.
+is given, drive the power line high, then wait the settle time (150 ms unless
+.Fl w
+says otherwise).
 With
 .Fl L
 the RTS pin is driven high instead, and low after the wait.
@@ -104,12 +107,24 @@ It asserts the radio's CTS line when the UART driver does not drive RTS.
 Without this option no RTS pin is touched.
 .It Fl L
 Assert RTS late: hold the RTS pin high while the power line rises and
-through the 150 ms wait, then drive it low.
+through the settle wait, then drive it low.
 Needs
 .Fl r .
 The Pi 4's radio powered up with its CTS already asserted answers only
 HCI_Reset and vendor commands; the Pi Zero 2 W's radio needs CTS asserted
 from power-up, so it is used without this option.
+.It Fl w Ar ms
+The settle wait after the power line goes high, before
+.Cm on
+and
+.Cm cycle
+return, in milliseconds, 0 to 10000.
+The default is 150.
+The low time of
+.Cm cycle
+stays 100 ms.
+Values outside the range are refused with a usage error before the
+controller is opened.
 .El
 .Sh EXIT STATUS
 .Ex -std

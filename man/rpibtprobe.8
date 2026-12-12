@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 3, 2026
+.Dd December 12, 2026
 .Dt RPIBTPROBE 8
 .Os
 .Sh NAME
@@ -12,6 +12,7 @@
 .Nm
 .Fl d Ar tty
 .Op Fl s Ar speed
+.Op Fl r Ar ms
 .Op Fl v
 .Op Fl q
 .Sh DESCRIPTION
@@ -64,6 +65,10 @@ Required.
 .It Fl s Ar speed
 Line speed in bit/s, 1 to 4000000.
 The default is 115200.
+.It Fl r Ar ms
+The wait after HCI_Reset, before the next question, in milliseconds, 0 to
+10000.
+The default is 100.
 .It Fl v
 Print every packet sent and received in hex on standard error.
 .It Fl q

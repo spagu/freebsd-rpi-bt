@@ -64,7 +64,7 @@ bringReset(struct bringCtx *c, const char *stage)
 	rc = bringCmd(c, stage, BT_HCI_RESET, NULL, 0, NULL, 0, NULL,
 	    TIMEOUT_CMD_MS);
 	if (rc == BT_OK)
-		btSleepMs(WAIT_AFTER_RESET_MS);
+		btSleepMs(c->waits.resetMs);
 	return (rc);
 }
 
@@ -155,11 +155,11 @@ stepDownload(struct bringCtx *c)
 	    NULL, 0, NULL, TIMEOUT_CMD_MS);
 	if (rc != BT_OK)
 		return (rc);
-	btSleepMs(WAIT_AFTER_MINIDRIVER_MS);
+	btSleepMs(c->waits.minidriverMs);
 	rc = stepSendRecords(c);
 	if (rc != BT_OK)
 		return (rc);
-	btSleepMs(WAIT_AFTER_LAUNCH_MS);
+	btSleepMs(c->waits.launchMs);
 	return (BT_OK);
 }
 
@@ -196,6 +196,15 @@ stepRestart(struct bringCtx *c)
 	return (rc);
 }
 
+/* Set w to the defaults of btwait.h. */
+void
+btBringupWaitsDefault(struct btBringupWaits *w)
+{
+	w->resetMs = BT_WAIT_RESET_MS;
+	w->minidriverMs = BT_WAIT_MINIDRIVER_MS;
+	w->launchMs = BT_WAIT_LAUNCH_MS;
+}
+
 /* Bring the radio up, see btbringup.h. */
 int
 btBringup(struct btUart *u, const struct btBringupOpts *o,
@@ -212,6 +221,10 @@ btBringup(struct btUart *u, const struct btBringupOpts *o,
 	c.u = u;
 	c.o = o;
 	c.r = r;
+	if (o->waits != NULL)
+		c.waits = *o->waits;
+	else
+		btBringupWaitsDefault(&c.waits);
 	u->trace = o->trace;
 	rc = stepPrepare(&c);
 	if (rc == BT_OK)
