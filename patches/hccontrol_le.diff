@@ -1,0 +1,85 @@
+--- a/usr.sbin/bluetooth/hccontrol/le.c
++++ b/usr.sbin/bluetooth/hccontrol/le.c
+@@ -630,7 +630,7 @@
+ 	int n, bufsize, scancount, numscans;
+ 	bool verbose;
+ 	uint8_t active = 0;
+-	char ch;
++	int ch, rverrno;
+ 
+ 	char			 b[512];
+ 	ng_hci_event_pkt_t	*e = (ng_hci_event_pkt_t *) b;
+@@ -700,16 +700,18 @@
+ 	}
+ 
+ 	scancount = 0;
++	rverrno = 0;
+ 	while (scancount < numscans) {
+ 		/* wait for scan events */
+ 		bufsize = sizeof(b);
+ 		if (hci_recv(s, b, &bufsize) == ERROR) {
+-			return (ERROR);
++			rverrno = errno;
++			break;
+ 		}
+ 
+ 		if (bufsize < sizeof(*e)) {
+-			errno = EIO;
+-			return (ERROR);
++			rverrno = EIO;
++			break;
+ 		}
+ 		scancount++;
+ 		if (e->event == NG_HCI_EVENT_LE) {
+@@ -718,9 +720,10 @@
+ 		}
+ 	}
+ 
+-	fprintf(stdout, "Scan complete\n");
++	if (rverrno == 0)
++		fprintf(stdout, "Scan complete\n");
+ 
+-	/* Disable scanning */
++	/* Disable scanning, also after a receive error */
+ 	n = sizeof(scan_enable_rp);
+ 	scan_enable_cp.le_scan_enable = 0;
+ 	if (hci_request(s, NG_HCI_OPCODE(NG_HCI_OGF_LE,
+@@ -736,6 +739,11 @@
+ 		return (FAILED);
+ 	}
+ 
++	if (rverrno != 0) {
++		errno = rverrno;
++		return (ERROR);
++	}
++
+ 	return (OK);
+ }
+ 
+@@ -825,7 +833,7 @@
+ 	ng_hci_le_add_device_to_white_list_cp cp;
+ 	ng_hci_le_add_device_to_white_list_rp rp;
+ 	int n;
+-	char ch;
++	int ch;
+ 	optreset = 1;
+ 	optind = 0;
+ 	bool addr_set = false;
+@@ -884,7 +892,7 @@
+ 	ng_hci_le_remove_device_from_white_list_cp cp;
+ 	ng_hci_le_remove_device_from_white_list_rp rp;
+ 	int n;
+-	char ch;
++	int ch;
+ 	optreset = 1;
+ 	optind = 0;
+ 	bool addr_set = false;
+@@ -946,7 +954,7 @@
+ 	ng_hci_event_pkt_t	*e = (ng_hci_event_pkt_t *) b;
+ 
+ 	int n, scancount, bufsize;
+-	char ch;
++	int ch;
+ 	bool addr_set = false;
+ 	bool verbose = false;
+ 
