@@ -63,7 +63,7 @@ The return values of the three handlers are discarded (594-600). Vendor events (
 
 | Command | What it does |
 | --- | --- |
-| `le_enable [enable\|disable]` | sets the event mask to default plus LE meta, and the LE event mask to 0x1f (347-373); sub-events up to LTK request only |
+| `le_enable [enable\|disable]` | sets the event mask to default plus LE meta, and the LE event mask to 0x1f (384-387); sub-events up to LTK request only |
 | `le_read_local_supported_features` | LE feature octets and names |
 | `le_read_supported_states` | state mask as hex |
 | `le_set_scan_param active\|passive interval window public\|random all\|whitelist` | ms to 0.625 ms units; **window is set to the interval whenever it is 4 or more** (`window = (window < 4) ? 4 : interval`, 75-136) |

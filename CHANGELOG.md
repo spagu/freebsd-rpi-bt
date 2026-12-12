@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - **`rc.d/rpibt`: `rpibt_flow`** (host tests; run on the Pi 3 B). With `"YES"` start sets `CRTSCTS` in the tty's `.init` and `.lock` devices before powering the radio, and stop or a failed start clears it. An `rpibt_rts_pin` or `-L` left in the configuration is ignored with one warning. Default `"NO"`, nothing changes without it. `tests/sh/test_rcd.sh` now counts in `make coverage`: `rc.d/rpibt` at 100% of its lines.
 
 - **`rpibtpower status` recognises the firmware GPIO expander.** It reads the controller's description (`dev.gpio.N.%desc`) and corrects the inverted read-back itself, so `-I` is no longer needed on the Pi 3 B and Pi 4. `-I` still forces the correction, and settings that pass it behave as before. Host tests only, not yet run on a board. New `lib/btgpio.c`.
+- **The bring-up waits can be set for measurement.** `rpibtfw` takes `-r`, `-m` and `-l` and `rpibtprobe` takes `-r` for the waits after HCI_Reset, Download Minidriver and Launch RAM; `rpibtpower` takes `-w` for the settle wait after power on. Each 0 to 10000 ms. The defaults (100, 50, 250 and 150 ms) and the output without the options are unchanged. Host tests only. New `lib/btwait.c`.
 - **`patches/hccontrol_le.diff`**: proposed FreeBSD change to `hccontrol` (`int` for the `getopt` result in four Low Energy commands, which never return on arm64, and the scan switched off after a receive error). Applies to 15.1 and main; not built, not run.
 
 ### Changed
