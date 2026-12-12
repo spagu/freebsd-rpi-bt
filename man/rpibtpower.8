@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 3, 2026
+.Dd December 12, 2026
 .Dt RPIBTPOWER 8
 .Os
 .Sh NAME
@@ -47,6 +47,11 @@ Drive the line low, wait 100 ms, then do what
 does.
 .It Cm status
 Print the level of the power line, 0 or 1.
+The level is corrected for the inverted read-back of the firmware expander
+of the Raspberry Pi: when the controller is that expander,
+.Nm
+inverts the read itself (see
+.Fl I ) .
 If the pin is not configured as an output,
 .Nm
 also prints a warning on standard error and exits 1: the radio's state is
@@ -71,10 +76,24 @@ Configure the pin together with a preset level.
 The firmware expander of the Pi 4 drives a pin low unless it is configured
 with a high preset.
 .It Fl I
-Invert the level that
+Always invert the level that
 .Cm status
 prints.
-The read-back of that expander is the inverse of the level written.
+The read-back of the firmware expander is the inverse of the level written.
+.Cm status
+recognises that controller without this option, by the description
+.Xr sysctl 8
+gives for it,
+.Va dev.gpio.N.%desc
+(\(lqRaspberry Pi Firmware GPIO controller\(rq) for
+.Pa /dev/gpiocN ,
+and inverts the read on its own.
+Where that description cannot be read,
+.Fl I
+decides.
+It never inverts twice, and it keeps working for scripts and
+.Xr rc.conf 5
+settings that pass it.
 .It Fl R Ar rtsDevice
 GPIO controller device of the RTS pin.
 The default is
@@ -115,7 +134,7 @@ rpibtpower -f /dev/gpioc0 -p 42 cycle
 Pi 4, power line on pin 0 of the firmware expander, RTS on SoC pin 31
 asserted after power-up (radio on the mini UART):
 .Bd -literal -offset indent
-rpibtpower -f /dev/gpioc1 -p 0 -H -I -L -R /dev/gpioc0 -r 31 cycle
+rpibtpower -f /dev/gpioc1 -p 0 -H -L -R /dev/gpioc0 -r 31 cycle
 .Ed
 .Pp
 On the Pi 4 the radio is off only while that pin is an output driven low,
@@ -131,9 +150,11 @@ The pin is an input after boot, and the radio is in reset then; why the
 radio powers up when the pin returns to input after being driven is not
 known.
 .Sh SEE ALSO
+.Xr rc.conf 5 ,
 .Xr gpioctl 8 ,
 .Xr rpibt 8 ,
-.Xr rpibtfw 8
+.Xr rpibtfw 8 ,
+.Xr sysctl 8
 .Sh BUGS
 The Pi 5's power line is on a GPIO block that FreeBSD 15.1 has no driver for;
 the program cannot reach it.
@@ -147,4 +168,5 @@ holding pin 31 low, and the radio answered.
 It has not driven a Pi 4's radio.
 The direction check of
 .Cm status
-is built and tested on the host only; it has not run on a board.
+and the recognition of the expander are built and tested on the host only;
+they have not run on a board.

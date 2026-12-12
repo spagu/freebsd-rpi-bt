@@ -33,9 +33,10 @@
  *
  * The line is active high (high = radio on), docs/hardware.md section 3.
  * Zero 2 W: -f /dev/gpioc0 -p 42.  Pi 4: the line is pin 0 of the firmware
- * expander (-f /dev/gpioc1 -p 0 -H -I): the expander drives a pin low
+ * expander (-f /dev/gpioc1 -p 0 -H): the expander drives a pin low
  * unless it is configured with a high preset, and its read-back is the
- * inverse of the level written.
+ * inverse of the level written.  status recognises that controller by its
+ * description and inverts the read itself; -I forces the inversion.
  *
  * Off is always the power line as an output driven low.  On the Pi 4 the
  * radio powers up while that pin is an input, so no command leaves it one,
@@ -67,6 +68,8 @@
 #include <sysexits.h>
 #include <unistd.h>
 
+#include "btgpio.h"
+
 /* Waits, from docs/chip.md "Power low, then high". */
 #define	POWER_LOW_MS		100	/* radio held in reset at least this long */
 #define	POWER_SETTLE_MS		150	/* after the line goes high, before the first command */
@@ -81,7 +84,7 @@ struct options {
 	long		rtsPin;		/* -1 = no RTS pin */
 	int		lateRts;	/* -L: RTS high through power-up, then low */
 	int		preset;		/* -H: configure with a preset level */
-	int		invertRead;	/* -I: invert the read-back */
+	int		invertRead;	/* -I: invert the read-back always */
 };
 
 /* Print the usage line and exit. */
@@ -221,7 +224,9 @@ powerCycle(const struct options *o, gpio_handle_t handle)
 }
 
 /*
- * Print the level of the power line, 0 or 1, honouring -I.  Returns 0 when
+ * Print the level of the power line, 0 or 1.  The read-back is inverted
+ * with -I, and without it when the controller is the firmware expander
+ * (btGpioIsFirmware).  Returns 0 when
  * the pin is an output, 1 with a warning when it is not: the radio's state
  * is then undefined (an input lets the Pi 4 radio power up).
  */
@@ -240,7 +245,7 @@ powerStatus(const struct options *o, gpio_handle_t handle)
 	if (value == GPIO_VALUE_INVALID)
 		err(EX_IOERR, "stage status: pin %ld on %s", o->pin,
 		    o->device);
-	if (o->invertRead)
+	if (btGpioInvertRead(o->invertRead, btGpioIsFirmware(o->device)))
 		value = (value == GPIO_VALUE_HIGH) ? GPIO_VALUE_LOW :
 		    GPIO_VALUE_HIGH;
 	printf("%d\n", value == GPIO_VALUE_HIGH ? 1 : 0);

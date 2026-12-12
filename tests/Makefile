@@ -25,6 +25,7 @@
 #   test_btbringup_real  the real patch files of firmware/broadcom
 #   test_btpatchfile     lib/btpatchfile.c
 #   test_btboard         lib/btboard.c (serial text, tty unit, baud clock)
+#   test_btgpio          lib/btgpio.c (gpioc unit, firmware expander description, inversion decision)
 #   test_tools           tools/rpibtfw.c, tools/rpibtprobe.c (-q, -S auto, speed refusal)
 #   test_pl011regs       driver/pl011regs.c (PL011 register snapshot decoder)
 #   test_btatt           lib/btatt.c (ATT PDUs of rpibtatt)
@@ -75,6 +76,7 @@ LDLIBS =		$(COVLIB) -lpthread
 PURE =		$(B)/h4frame.o $(B)/bthci.o $(B)/btaddr.o $(B)/hcd.o $(B)/btplan.o
 PL011 =		$(B)/pl011regs.o
 BOARD =		$(B)/btboard.o $(B)/auxmu.o
+GPIO =		$(B)/btgpio.o
 TOOLS =		$(B)/rpibtfw.o $(B)/rpibtprobe.o
 TTY =		$(B)/btuart.o $(B)/btuartline.o $(B)/btuartutil.o
 BRING =		$(B)/btbringup.o $(B)/btbringuptail.o $(B)/btpatchfile.o
@@ -86,7 +88,7 @@ ALL =		$(B)/test_h4frame $(B)/test_h4frame_rules $(B)/test_auxmu $(B)/test_bthci
 		$(B)/test_btbringup $(B)/test_btbringup_opts \
 		$(B)/test_btbringup_fail $(B)/test_btbringup_file \
 		$(B)/test_btbringup_real $(B)/test_btpatchfile \
-		$(B)/test_btboard $(B)/test_tools $(B)/test_pl011regs \
+		$(B)/test_btboard $(B)/test_btgpio $(B)/test_tools $(B)/test_pl011regs \
 		$(B)/test_rpi5btrule \
 		$(B)/test_btatt
 
@@ -115,7 +117,7 @@ coverage: test
 	@sh covercheck.sh $(B) 100 h4frame bthci btaddr hcd auxmu btplan pl011regs rpi5btrule rpi5btregs \
 	    btatt
 	@sh covercheck.sh $(B) 98 btuart btuartline btuartutil btbringup \
-	    btbringuptail btpatchfile btboard rpibtfw rpibtprobe
+	    btbringuptail btpatchfile btboard btgpio rpibtfw rpibtprobe
 	@sh shcover.sh $(B)/shcover 98 $(BTTESTS) -- $(BTSCRIPTS)
 
 clean:
@@ -168,6 +170,9 @@ $(B)/btpatchfile.o: $(LIB)/btpatchfile.c $(LIB)/btbringup.h
 $(B)/btboard.o: $(LIB)/btboard.c $(LIB)/btboard.h $(DRIVER)/auxmu.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/btboard.o $(LIB)/btboard.c
+$(B)/btgpio.o: $(LIB)/btgpio.c $(LIB)/btgpio.h $(LIB)/btboard.h
+	@mkdir -p $(B)
+	$(CC) $(LIBCFLAGS) -c -o $(B)/btgpio.o $(LIB)/btgpio.c
 $(B)/rpi5btrule.o: $(RPI5)/rpi5btrule.c $(RPI5)/rpi5btrule.h
 	@mkdir -p $(B)
 	$(CC) $(LIBCFLAGS) -c -o $(B)/rpi5btrule.o $(RPI5)/rpi5btrule.c
@@ -254,6 +259,9 @@ $(B)/test_btpatchfile: test_btpatchfile.c $(HDRS) $(B)/btpatchfile.o $(RADIO)
 $(B)/test_btboard: test_btboard.c testlib.h wraps.h $(BOARD) $(B)/wraps.o
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -o $(B)/test_btboard test_btboard.c $(BOARD) $(B)/wraps.o $(WRAP) $(LDLIBS)
+$(B)/test_btgpio: test_btgpio.c testlib.h wraps.h $(GPIO) $(BOARD) $(B)/wraps.o
+	@mkdir -p $(B)
+	$(CC) $(TESTCFLAGS) -o $(B)/test_btgpio test_btgpio.c $(GPIO) $(BOARD) $(B)/wraps.o $(WRAP) $(LDLIBS)
 $(B)/stubrun.o: stub/stubrun.c stub/stubrun.h
 	@mkdir -p $(B)
 	$(CC) $(TESTCFLAGS) -U_GNU_SOURCE -c -o $(B)/stubrun.o stub/stubrun.c

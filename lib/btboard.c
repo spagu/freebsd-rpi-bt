@@ -37,9 +37,8 @@
 
 #define ANSWER_MAX	4096
 
-/* Run a shell command, read up to len - 1 bytes of its output; 0 or -1. */
-static int
-readCommand(const char *cmd, char *buf, size_t len)
+int
+btReadCommand(const char *cmd, char *buf, size_t len)
 {
 	FILE *fp;
 	size_t n;
@@ -105,7 +104,7 @@ btOfwSerial(char *out, size_t outLen)
 {
 	char buf[ANSWER_MAX];
 
-	if (readCommand("ofwdump -P serial-number / 2>/dev/null", buf,
+	if (btReadCommand("ofwdump -P serial-number / 2>/dev/null", buf,
 	    sizeof(buf)) != 0)
 		return (-1);
 	return (btOfwSerialParse(buf, out, outLen));
@@ -153,7 +152,7 @@ uartSysctl(const char *path, const char *leaf, char *buf, size_t len)
 	if (uartSysctlName(path, leaf, name, sizeof(name)) != 0)
 		return (-1);
 	snprintf(cmd, sizeof(cmd), "sysctl -n %s 2>/dev/null", name);
-	if (readCommand(cmd, buf, len) != 0)
+	if (btReadCommand(cmd, buf, len) != 0)
 		return (-1);
 	buf[strcspn(buf, "\n")] = '\0';
 	return (0);
