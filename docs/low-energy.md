@@ -1,6 +1,6 @@
 # Low Energy on FreeBSD 15.1: what the netgraph stack does with it
 
-This document records what the Bluetooth stack of FreeBSD 15.1 does with Low Energy (LE) on a link that carries standard HCI, and what it lacks. Sections 1 to 6 are read from the FreeBSD sources. Section 9 is a scan on the Pi 4's radio; advertising, connecting and the ATT step of section 7 have not run.
+This document records what the Bluetooth stack of FreeBSD 15.1 does with Low Energy (LE) on a link that carries standard HCI, and what it lacks. Sections 1 to 6 are read from the FreeBSD sources. Section 9 holds the runs on the Pi 4's radio: the controller reads, a scan, and advertising switched on and off. A connection and the ATT step of section 7 need a second Low Energy device and have not run.
 
 ## Sources and marks
 
@@ -119,9 +119,9 @@ A session with base tools only: `le_enable enable`; scan with the pair `le_set_s
 - **Errors back from `ng_hci`.** `EINVAL` from `ng_hci_process_event` (unknown event, Command Complete of an unlisted LE opcode, LE Command Complete where Status was expected) is a statement about the packet, not about the link; the packet has been consumed. A transport should count it and carry on **[F]**.
 - **Order.** LE meta events, ACL data and Number of Completed Packets all come through the same `drv` hook in controller order; the node needs no LE-specific state **[F]**.
 
-## 7. Test plan for a working radio (untested)
+## 7. Test plan for a working radio
 
-Node name as the start script created it, `ubt<N>hci` (placeholder `ubt0hci`); two Low Energy devices needed: any scannable one, and one that accepts connections. Run as root. Nothing below has run.
+Node name as the start script created it, `ubt<N>hci` (placeholder `ubt0hci`); two Low Energy devices needed: any scannable one, and one that accepts connections. Run as root. The reads, the scan and the advertising pair have run on the Pi 4 (section 9); the connection and the ATT step have not.
 
 ```sh
 hccontrol -n ubt0hci reset
@@ -165,11 +165,11 @@ It opens `socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP)`, `connect
 
 What the source says about this path **[F]**: with no LE link to the address the socket's `L2CA_Connect` makes L2CAP request one (`ng_l2cap_ulpi.c:84-98`, `ng_l2cap_llpi.c:68-116`, marked outgoing at 114), which becomes LE Create Connection with the fixed parameters of section 1; L2CAP gives up after `net.bluetooth.hci.connection_timeout`, 60 s (`ngbt/common/ng_bluetooth.c:49`, `ng_l2cap_misc.c:516`), the socket after `net.bluetooth.l2cap.ertx_timeout`, 300 s (`ng_bluetooth.c:52`, `ng_btsocket_l2cap.c:2788`). The ATT channel opens without signalling (section 2) and the socket is connected at once (`ng_btsocket_l2cap.c:463-473`). Received CID 4 data reaches the socket by connection handle and source address (`ng_l2cap_ulpi.c:1008-1025`, `ng_btsocket_l2cap.c:1470-1477`, 2762-2774). After the socket closes, an outgoing link with no channel left is disconnected after 5 s (`ng_l2cap_misc.c:193-198`, `ng_l2cap_main.c:121`). Whether a link made by `hccontrol le_connect` through the raw hook is usable for the socket is item 5 of section 8 **[U]**.
 
-Expected: `channel:    ATT (CID 4) open`, `mtu:        client 23, server N, in use 23`, `name:       handle 0x...., "..."`, exit 0; with `-q`, `connect=ok`, `mtu=ok`, `attMtu=23`, `name=ok`. Failure points to check: exit `EX_OSERR` (no `ng_btsocket`), `EX_UNAVAILABLE` with `EINVAL` (wrong CID or type), `EHOSTUNREACH` (no route: the HCI node is not connected to `l2cap`), `ETIMEDOUT` (no connection) **[F]**. `tools/le-test.sh -a <addr>` runs this step last when `rpibtatt` is on `PATH` ([testing.md](testing.md) section 4a). `rpibtatt` is host-tested only, against a scripted peer; it has not been built on FreeBSD **[U]**.
+Expected: `channel:    ATT (CID 4) open`, `mtu:        client 23, server N, in use 23`, `name:       handle 0x...., "..."`, exit 0; with `-q`, `connect=ok`, `mtu=ok`, `attMtu=23`, `name=ok`. Failure points to check: exit `EX_OSERR` (no `ng_btsocket`), `EX_UNAVAILABLE` with `EINVAL` (wrong CID or type), `EHOSTUNREACH` (no route: the HCI node is not connected to `l2cap`), `ETIMEDOUT` (no connection) **[F]**. `tools/le-test.sh -a <addr>` runs this step last when `rpibtatt` is on `PATH` ([testing.md](testing.md) section 4a). `rpibtatt` is host-tested against a scripted peer and builds on the Pi 4 against FreeBSD's `<bluetooth.h>` without a warning (`-Werror`) **[R]**; it has not run against a real peer **[U]**.
 
 ## 8. Unverified list
 
-1. What the chip does with an LE ACL packet longer than its LE buffer length or with an eighth packet in flight (section 9 shows the buffers are separate). 2. PB 0 on LE ACL accepted by a dual-mode chip (section 2). 3. Whether the chip emits any ISO packet or enhanced events with the LE mask 0x1f. 4. The NULL dereference at `ng_hci_evnt.c:972`. 5. Order of `LP_ConnectInd` reply against the HCI state for a raw-initiated connection (`ng_hci_evnt.c:520-561` and `ng_l2cap_llpi.c:207-282`). 6. Every output of section 7 except the reads and the scan of section 9. 7. Section numbers marked **[S]**. 8. `rpibtatt` builds against FreeBSD's `<bluetooth.h>` and runs (section 7).
+1. What the chip does with an LE ACL packet longer than its LE buffer length or with an eighth packet in flight (section 9 shows the buffers are separate). 2. PB 0 on LE ACL accepted by a dual-mode chip (section 2). 3. Whether the chip emits any ISO packet or enhanced events with the LE mask 0x1f. 4. The NULL dereference at `ng_hci_evnt.c:972`. 5. Order of `LP_ConnectInd` reply against the HCI state for a raw-initiated connection (`ng_hci_evnt.c:520-561` and `ng_l2cap_llpi.c:207-282`). 6. Every output of section 7 except the reads, the scan and the advertising commands of section 9; in particular that a second device sees the advertisement. 7. Section numbers marked **[S]**. 8. `rpibtatt` runs against a real peer (section 7); it builds on FreeBSD.
 
 ## 9. Board run: reads and a scan on the Pi 4
 
@@ -193,5 +193,29 @@ Pi 4 Model B, FreeBSD 15.1-RELEASE-p7 GENERIC, the radio on the mini UART as lef
 - The chip keeps LE buffers apart from the ACL ones: 251 bytes times 7 against 1021 times 8 (L4). ng_hci gives LE links the ACL size and count (section 1), so on an LE connection it could hand the controller a fragment of up to 1021 bytes and eight packets in flight. No LE connection has run, so what the chip does then is **[U]**: probe with `rpibtatt` and a peer that sends long notifications.
 - LE Read Buffer Size v2 is not in this controller (L4); version 1 is what applies.
 - The scan needs `le_enable enable` (the LE meta bit, section 4); the LE host support bit stays 0 and does not matter for it.
+
+**`tools/le-test.sh` and the advertising commands.** The same board with the newer tools: `le-test.sh -s 10` five times, then by hand the scan and the advertising pair with the raw output.
+
+| # | Step | Result |
+| --- | --- | --- |
+| L9 | `tools/le-test.sh -s 10`, five runs | 17 of 17 checks in each run (reads, LE enable, scan parameters, scan on and off, `read_neighbor_cache`, `leScanSeen`, advertising parameters, data, enable and disable); `scanReports=2` in all five; `skipped=connect` |
+| L10 | `read_neighbor_cache` read by hand after a 15 s scan | two entries, a public and a random address: the count the script parsed (2) is the number of entries in the raw output |
+| L11 | `le_set_advertising_param`, `le_set_advertising_data -n rpibt -f 06`, `le_set_advertising_enable enable`, 5 s, `le_set_advertising_enable disable`, `le_enable disable` | each exits 0 under `timeout 10`; the parameter and data commands print nothing, the enable and disable commands `LE Advertising enabled` and `LE Advertising disabled`. Whether a second device sees `rpibt` was not checked |
+
+The neighbour cache prints one block per advertiser, the type letter first (`P` public, `R` random), the address, the all-zero classic fields, then the decoded advertising data, one line each. Two entries, addresses masked to the vendor prefix:
+
+```
+P a4:c1:38:xx:xx:xx 00 00 00 00 00 00 00 00            0      0xbb         0
+	Flags: 04
+	Complete list of service class UUIDs (16-bit): 00 ff
+	Manufacturer specific data: a4 c1 38 xx xx xx
+	Complete local name: <masked>
+
+R ce:1b:c3:xx:xx:xx 00 00 00 00 00 00 00 00            0      0xd3         0
+	Flags: 05
+	Manufacturer specific data: ce 1b c3 xx xx xx 01 0c
+```
+
+The address is the only colon-separated six-byte group in a block, so counting the lines that contain one counts the advertisers. The number of advertisers depends on the surroundings: 22 in the run of L7, 2 here.
 
 **State left on the board:** as found. `rpibt` running, LE meta bit cleared again (`le_enable disable` writes the default mask), LE host support 0, scanning off, no `hccontrol` left running, no file changed.
