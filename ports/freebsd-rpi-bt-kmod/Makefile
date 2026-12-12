@@ -26,6 +26,9 @@ GH_TAGNAME=	b3fa967939fcdd5455975e4c3c66725cb397a503
 # The diagnostic modules rpibtmu and rpibtuart are not built: they are
 # test tools, not part of the driver.
 ALL_TARGET=	module module-pi5
+# The top Makefile runs "cd driver && make" and then a second "cd" on the next
+# line; under make -j one shell runs the whole recipe, so the second cd misses.
+MAKE_JOBS_UNSAFE=	yes
 
 # The patch files are in the source archive (firmware/, checked against
 # tools/firmware.list by the project), so they are no extra distfiles.
