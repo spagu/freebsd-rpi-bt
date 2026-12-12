@@ -28,7 +28,7 @@ PROBE_SRCS=	rpibtprobe.c btaddr.c hcd.c ${COMMON}
 FW_SRCS=	rpibtfw.c auxmu.c btaddr.c btboard.c btbringup.c btbringuptail.c \
 		btpatchfile.c \
 		btplan.c hcd.c ${COMMON}
-POWER_SRCS=	rpibtpower.c
+POWER_SRCS=	rpibtpower.c btgpio.c btboard.c auxmu.c
 ATTACH_SRCS=	rpibtattach.c rpibtlink.c ${COMMON}
 ATT_SRCS=	rpibtatt.c btaddr.c btatt.c
 
@@ -40,12 +40,12 @@ ATT_OBJS=	${ATT_SRCS:.c=.o}
 ALL_OBJS=	${PROBE_OBJS} ${FW_OBJS} ${POWER_OBJS} ${ATTACH_OBJS} \
 		${ATT_OBJS}
 
-LIB_SRCS=	bthci.c btaddr.c btboard.c btuart.c btuartline.c btuartutil.c \
+LIB_SRCS=	bthci.c btaddr.c btboard.c btgpio.c btuart.c btuartline.c btuartutil.c \
 		btbringup.c btbringuptail.c btpatchfile.c btplan.c hcd.c btatt.c
 TOOL_SRCS=	rpibtprobe.c rpibtfw.c rpibtpower.c rpibtattach.c rpibtlink.c \
 		rpibtatt.c
 
-HDRS=		${LIBDIR}/bthci.h ${LIBDIR}/btaddr.h ${LIBDIR}/btboard.h \
+HDRS=		${LIBDIR}/bthci.h ${LIBDIR}/btaddr.h ${LIBDIR}/btboard.h ${LIBDIR}/btgpio.h \
 		${LIBDIR}/btuart.h \
 		${LIBDIR}/btuartint.h ${LIBDIR}/btbringup.h \
 		${LIBDIR}/btbringupint.h ${LIBDIR}/btplan.h ${LIBDIR}/hcd.h \

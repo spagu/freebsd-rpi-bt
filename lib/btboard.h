@@ -41,6 +41,9 @@
 /* Speed the radio starts at; a higher one needs a UART baud clock. */
 #define BT_START_SPEED	115200
 
+/* Run a shell command, read up to len - 1 bytes of its output; 0 or -1. */
+int btReadCommand(const char *cmd, char *buf, size_t len);
+
 /* Longest serial text btOfwSerial and btOfwSerialParse can return. */
 #define BT_SERIAL_MAX	64
 

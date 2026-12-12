@@ -10,6 +10,10 @@
  * the Pi 4 an input lets the radio power up).
  */
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <sysexits.h>
 #include <unistd.h>
 
@@ -148,7 +152,7 @@ testExpander(void)
 	    "phys /dev/gpioc1 0 1", "set /dev/gpioc1 0 1",
 	    "phys /dev/gpioc1 0 1", "sleep 150000", "close /dev/gpioc1");
 	run("-f /dev/gpioc1 -p 0 status");
-	CHECK_STR(r.out, "0\n");		/* inverted read-back, raw */
+	CHECK_STR(r.out, "1\n");		/* expander recognised: inverted */
 	run("-f /dev/gpioc1 -p 0 -I status");
 	CHECK_STR(r.out, "1\n");
 	run("-f /dev/gpioc1 -p 0 -H -I off");
@@ -166,6 +170,59 @@ testExpander(void)
 	    "close /dev/gpioc1");
 	run("-f /dev/gpioc1 -p 0 -I status");
 	CHECK_STR(r.out, "1\n");
+}
+
+/*
+ * status without -I: the controller is recognised by dev.gpio.N.%desc
+ * (a stand-in sysctl whose answer for unit 1 is STUB_GPIO_DESC) and the
+ * inversion follows; -I behaves as before.
+ */
+static void
+testDetect(void)
+{
+
+	runFresh("-f /dev/gpioc1 -p 0 -H on");
+	/* Another controller on unit 1: raw read-back; -I still inverts. */
+	setenv("STUB_GPIO_DESC", "BCM2835 GPIO controller", 1);
+	run("-f /dev/gpioc1 -p 0 status");
+	CHECK_STR(r.out, "0\n");
+	run("-f /dev/gpioc1 -p 0 -I status");
+	CHECK_STR(r.out, "1\n");
+	/* No answer from sysctl: raw, as before detection existed. */
+	setenv("STUB_GPIO_DESC", "", 1);
+	run("-f /dev/gpioc1 -p 0 status");
+	CHECK_STR(r.out, "0\n");
+	/* The firmware expander: inverted with and without -I, never twice. */
+	setenv("STUB_GPIO_DESC", "Raspberry Pi Firmware GPIO controller", 1);
+	run("-f /dev/gpioc1 -p 0 status");
+	CHECK_STR(r.out, "1\n");
+	run("-f /dev/gpioc1 -p 0 -I status");
+	CHECK_STR(r.out, "1\n");
+	/* The SoC controller is never the expander. */
+	run("-f /dev/gpioc0 -p 42 status");
+	CHECK_STR(r.out, "0\n");
+}
+
+/* Put a sysctl on PATH that answers dev.gpio.1.%desc from the environment. */
+static void
+installSysctl(void)
+{
+	static char dir[] = "/tmp/pwr.XXXXXX";
+	char path[64];
+	FILE *fp;
+
+	CHECK(mkdtemp(dir) != NULL);
+	snprintf(path, sizeof(path), "%s/sysctl", dir);
+	fp = fopen(path, "w");
+	CHECK(fp != NULL);
+	if (fp == NULL)
+		return;
+	fputs("#!/bin/sh\n[ \"$2\" = 'dev.gpio.1.%desc' ] && "
+	    "echo \"$STUB_GPIO_DESC\"\nexit 0\n", fp);
+	fclose(fp);
+	chmod(path, 0755);
+	setenv("PATH", dir, 1);
+	setenv("STUB_GPIO_DESC", "Raspberry Pi Firmware GPIO controller", 1);
 }
 
 /* -r / -R: the RTS pin, on another controller than the power line. */
@@ -396,8 +453,10 @@ main(void)
 
 	stubInit();
 	gpioStubInit();
+	installSysctl();
 	testSoc();
 	testExpander();
+	testDetect();
 	testRts();
 	testLateRts();
 	testDirection();
