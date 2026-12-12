@@ -218,4 +218,6 @@ R ce:1b:c3:xx:xx:xx 00 00 00 00 00 00 00 00            0      0xd3         0
 
 The address is the only colon-separated six-byte group in a block, so counting the lines that contain one counts the advertisers. The number of advertisers depends on the surroundings: 22 in the run of L7, 2 here.
 
+**The same steps on the Pi 5.** With the radio on the Pi 5's UART ([pi5.md](pi5.md) section 6) `tools/le-test.sh -s 10` passed 17 of 17 checks in 3 of 3 runs: the LE reads, the passive scan with `le_set_scan_param` and `le_set_scan_enable`, 3 advertisers in the neighbour cache each time, and advertising parameters, data, enable and disable. The chip is the same BCM4345C0 as on the Pi 4. A connection and the ATT step were not run (no `-a`).
+
 **State left on the board:** as found. `rpibt` running, LE meta bit cleared again (`le_enable disable` writes the default mask), LE host support 0, scanning off, no `hccontrol` left running, no file changed.
