@@ -1,11 +1,11 @@
 <h1 align="center">freebsd-rpi-bt</h1>
 
-<p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD, HCI over UART. <b>Runs on the Pi Zero 2 W, Pi 3 B and Pi 4 (mini UART route); Pi 5 not run.</b></p>
+<p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD, HCI over UART. <b>Runs on the Pi Zero 2 W, Pi 3 B and Pi 4 (mini UART route); on the Pi 5 the radio does not answer yet.</b></p>
 
 <p align="center">
   <img alt="FreeBSD 15.1 arm64" src="https://img.shields.io/badge/FreeBSD-15.1%20arm64-AB2B28?style=flat-square&labelColor=1f2328&logo=freebsd&logoColor=white">
   <img alt="Raspberry Pi 4 Model B, 5 Model B and Zero 2 W" src="https://img.shields.io/badge/Raspberry%20Pi-4%20B%20%C2%B7%205%20B%20%C2%B7%20Zero%202%20W-C51A4A?style=flat-square&labelColor=1f2328&logo=raspberrypi&logoColor=white">
-  <img alt="Status: Zero 2 W, Pi 3 B and Pi 4 run, Pi 5 not run" src="https://img.shields.io/badge/status-Zero%202%20W%2C%20Pi%203%20B%2C%20Pi%204%20run%3B%20Pi%205%20not%20run-9A6700?style=flat-square&labelColor=1f2328">
+  <img alt="Status: Zero 2 W, Pi 3 B and Pi 4 run, Pi 5 radio silent" src="https://img.shields.io/badge/status-Zero%202%20W%2C%20Pi%203%20B%2C%20Pi%204%20run%3B%20Pi%205%20radio%20silent-9A6700?style=flat-square&labelColor=1f2328">
   <img alt="Host tests: 100% line coverage per file" src="https://img.shields.io/badge/host%20tests-100%25%20line%20coverage-2DA44E?style=flat-square&labelColor=1f2328">
   <img alt="Licence BSD-2-Clause" src="https://img.shields.io/badge/licence-BSD--2--Clause-6E7781?style=flat-square&labelColor=1f2328">
 </p>
@@ -26,7 +26,7 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 **Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, an inquiry finds devices nearby, and `l2ping` and SDP reach a phone, also across stop and start of the stack, a pairing with the phone holds across reconnects, and `rfcomm_sppd` carries 1 MB to and from the phone in each direction alone. On the Pi 3 B and Pi 4, also on the mini UART, the patch loads, `service rpibt` starts the stack at boot, and `l2ping` and SDP reach a phone without pairing ([docs/testing.md](docs/testing.md) sections 2n, 2m). RTS/CTS flow control on the mini UART (`rpibt_flow`) runs on the Pi 3 B with the `rpibtmu` module. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
 
-**Not working yet:** the serial link both ways at once (FreeBSD's RFCOMM socket drops frames, [docs/testing.md](docs/testing.md) section 2l) and `rfcomm_sppd` as a server (needs a FreeBSD kernel fix). **Low Energy:** scanning works through `hccontrol` (`le_scan` itself hangs on arm64), connections and ATT not run yet ([docs/low-energy.md](docs/low-energy.md)). **Not run:** pairing on the Pi 3 B and Pi 4, the radio on a Pi 5 and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
+**Not working yet:** the serial link both ways at once (FreeBSD's RFCOMM socket drops frames, [docs/testing.md](docs/testing.md) section 2l) and `rfcomm_sppd` as a server (needs a FreeBSD kernel fix). **Low Energy:** scanning works through `hccontrol` (`le_scan` itself hangs on arm64), connections and ATT not run yet ([docs/low-energy.md](docs/low-energy.md)). On the Pi 5 the radio does not answer on its UART ([docs/pi5.md](docs/pi5.md)). **Not run:** pairing on the Pi 3 B and Pi 4, and coexistence with Wi-Fi. The full list: [docs/testing.md](docs/testing.md) section 3.
 
 ## Boards
 
@@ -35,7 +35,7 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 | Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded from `loader.conf`), starts at boot: [docs/testing.md](docs/testing.md) section 2e |
 | Pi 3 Model B | 43430 family | yes | runs on the mini UART route as on the Zero 2 W, power line on the firmware expander, starts at boot, data link to a phone without pairing: [docs/testing.md](docs/testing.md) section 2n |
 | Pi 4 Model B | CYW43455 | yes | runs on the mini UART route (overlay, `core_freq=250` and `core_freq_min=250`, `rpibtaux` loaded from `loader.conf`, `rpibtpower -L`), starts at boot: [docs/testing.md](docs/testing.md) section 2m |
-| Pi 5 Model B | CYW43455 | yes | not run: FreeBSD 15.1 has no driver for its UART; `rpi5bt.ko` adds it (built on the board, not loaded) and BT_ON comes from `rpigio` of spagu/freebsd-rpi-soc ([docs/pi5.md](docs/pi5.md)) |
+| Pi 5 Model B | CYW43455 | yes | not working: `rpi5bt.ko` attaches the radio's UART as `uart1` and BT_ON is driven through `rpigio` of spagu/freebsd-rpi-soc, but the radio does not answer ([docs/pi5.md](docs/pi5.md)) |
 
 The Wi-Fi radio of the same chips is driven by `cywfm`, a separate module in a separate repository.
 
