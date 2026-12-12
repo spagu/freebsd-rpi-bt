@@ -28,7 +28,7 @@
 /*
  * rpi5bt: the Raspberry Pi 5's Bluetooth UART ("uarta") as a uart(4)
  * tty, on GENERIC booted by the UEFI firmware with ACPI, whose tables
- * do not describe it (docs/pi5.md).  Compiled, not run.  BT_ON is not
+ * do not describe it (docs/pi5.md).   BT_ON is not
  * here: the rpigio module of spagu/freebsd-rpi-soc provides it as pin
  * 29 of a gpio(4) controller.
  *
@@ -60,7 +60,7 @@ int	rpi5btUartMode = RPI5BT_MODE_OFF;
 char	rpi5btUartState[RPI5BT_TEXT_LEN] = "off";
 
 SYSCTL_NODE(_hw, OID_AUTO, rpi5bt, CTLFLAG_RD | CTLFLAG_MPSAFE, 0,
-    "Raspberry Pi 5 Bluetooth UART (compiled, not run)");
+    "Raspberry Pi 5 Bluetooth UART");
 SYSCTL_INT(_hw_rpi5bt, OID_AUTO, uart, CTLFLAG_RDTUN, &rpi5btUartMode, 0,
     "Bluetooth UART at load: 0 off, 1 check only, 2 attach uart(4)");
 SYSCTL_STRING(_hw_rpi5bt, OID_AUTO, uart_state, CTLFLAG_RD,

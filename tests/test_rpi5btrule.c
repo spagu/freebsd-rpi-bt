@@ -30,6 +30,8 @@
  * modes, guards and the state texts.
  */
 
+#include <string.h>
+
 #include "rpi5btrule.h"
 #include "testlib.h"
 
@@ -220,6 +222,75 @@ testTexts(void)
 	CHECK_STR(buf, "attached");
 }
 
+/* Function select of the radio's pins, from the board's own read. */
+static void
+testPinMux(void)
+{
+	/* The twelve words read on the board before and after the change. */
+	static const uint32_t before[RPI5BT_PINCTRL_WORDS] = {
+		0x00065670, 0x11000000, 0, 0x44000000, 0x00003434, 0,
+		0, 0x15556999, 0x16555555, 0x16aa1555, 0x15555555, 0x00aaaa59
+	};
+	uint32_t after[RPI5BT_PINCTRL_WORDS];
+	unsigned pin;
+
+	/* SD pins 30 to 35 carry the SD2 function numbers, 24 to 29 GPIO. */
+	for (pin = 24; pin < 30; pin++)
+		CHECK_EQ(rpi5btPinFunction(before, pin), 0);
+	CHECK_EQ(rpi5btPinFunction(before, 30), 4);
+	CHECK_EQ(rpi5btPinFunction(before, 31), 4);
+	CHECK_EQ(rpi5btPinFunction(before, 32), 4);
+	CHECK_EQ(rpi5btPinFunction(before, 33), 3);
+	CHECK_EQ(rpi5btPinFunction(before, 34), 4);
+	CHECK_EQ(rpi5btPinFunction(before, 35), 3);
+	CHECK_EQ(rpi5btPinFunction(before, 1), 7);
+	CHECK_EQ(RPI5BT_PINMUX_OFF / 4, 24 / 8);
+
+	memcpy(after, before, sizeof(after));
+	after[RPI5BT_PINMUX_OFF / 4] =
+	    rpi5btPinMuxUart(before[RPI5BT_PINMUX_OFF / 4]);
+	CHECK_EQ(after[3], 0x44004443u);
+	CHECK_EQ(rpi5btPinFunction(after, 24), 3);
+	CHECK_EQ(rpi5btPinFunction(after, 25), 4);
+	CHECK_EQ(rpi5btPinFunction(after, 26), 4);
+	CHECK_EQ(rpi5btPinFunction(after, 27), 4);
+	/* Pins 28 to 31 (WL_ON, BT_ON, SD clock and command) are kept. */
+	CHECK_EQ(rpi5btPinFunction(after, 28), 0);
+	CHECK_EQ(rpi5btPinFunction(after, 29), 0);
+	CHECK_EQ(rpi5btPinFunction(after, 30), 4);
+	CHECK_EQ(rpi5btPinFunction(after, 31), 4);
+	/* Setting twice changes nothing; restoring gives the old word. */
+	CHECK_EQ(rpi5btPinMuxUart(after[3]), after[3]);
+	CHECK_EQ(rpi5btPinMuxRestore(after[3], before[3]), before[3]);
+	CHECK_EQ(rpi5btPinMuxRestore(0xffffffffu, 0x1234abcdu), 0xffffabcdu);
+	/* Only the low 16 bits of saved count. */
+	CHECK_EQ(rpi5btPinMuxRestore(0x44004443u, 0xffff0000u), 0x44000000u);
+}
+
+/* The pin controller dump: window, rows, short buffers. */
+static void
+testPins(void)
+{
+	static const uint32_t w[4] = { 0x1, 0xdeadbeef, 0, 0xffffffffu };
+	char buf[64];
+
+	CHECK(rpi5btAcpiAddr(RPI5BT_PINCTRL_DTB) == 0x107d504100ULL);
+	CHECK_EQ(RPI5BT_PINCTRL_WORDS, 12);
+	CHECK_EQ(RPI5BT_PINCTRL_WORDS % RPI5BT_PINS_ROW_WORDS, 0);
+	CHECK_EQ(rpi5btPinsRow(buf, sizeof(buf), 0, w, 4), 50);
+	CHECK_STR(buf, "pinctrl +0x00: 00000001 deadbeef 00000000 ffffffff");
+	CHECK_EQ(rpi5btPinsRow(buf, sizeof(buf), 8, w, 1), 23);
+	CHECK_STR(buf, "pinctrl +0x20: 00000001");
+	/* Empty, too long a row, no room for the header or a word. */
+	CHECK_EQ(rpi5btPinsRow(buf, sizeof(buf), 0, w, 0), 0);
+	CHECK_EQ(rpi5btPinsRow(buf, sizeof(buf), 0, w, 5), 0);
+	CHECK_EQ(rpi5btPinsRow(buf, 0, 0, w, 1), 0);
+	CHECK_EQ(rpi5btPinsRow(buf, 10, 0, w, 1), 0);
+	CHECK_EQ(rpi5btPinsRow(buf, 20, 0, w, 1), 0);
+	CHECK_EQ(rpi5btPinsRow(buf, 23, 0, w, 1), 0);
+	CHECK_EQ(rpi5btPinsRow(buf, 24, 0, w, 1), 23);
+}
+
 int
 main(void)
 {
@@ -231,5 +302,7 @@ main(void)
 	testRevision();
 	testGuards();
 	testTexts();
+	testPins();
+	testPinMux();
 	return (testDone("test_rpi5btrule"));
 }

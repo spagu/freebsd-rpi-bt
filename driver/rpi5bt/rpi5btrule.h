@@ -59,6 +59,25 @@
 #define	RPI5BT_UART_IOWIDTH	4	/* reg-io-width */
 #define	RPI5BT_UART_RCLK	96000000 /* clock-frequency */
 
+/*
+ * pinctrl@7d504100 ("brcm,bcm2712-pinctrl") of the DTB: the pin
+ * controller's window, read as words by hw.rpi5bt.pins (read only).
+ */
+#define	RPI5BT_PINCTRL_DTB	0x7d504100u
+#define	RPI5BT_PINCTRL_SIZE	0x30u
+#define	RPI5BT_PINCTRL_WORDS	(RPI5BT_PINCTRL_SIZE / 4)
+#define	RPI5BT_PINS_ROW_WORDS	4	/* words per log line */
+
+/*
+ * Function select: 4 bits per pin, pin n in word n / 8 at bit 4 * (n % 8)
+ * (0 is plain GPIO).  The radio's UART pins 24 to 27 (BT_RTS, BT_CTS,
+ * BT_TXD, BT_RXD) are the low 16 bits of word 3 (byte offset 0x0c); the
+ * UART0 function is 3 on pin 24 and 4 on pins 25 to 27.
+ */
+#define	RPI5BT_PINMUX_OFF	0x0cu
+#define	RPI5BT_PINMUX_MASK	0xffffu
+#define	RPI5BT_PINMUX_UART	0x4443u
+
 /* ACPI GSI of a GIC SPI on this board (MADT: GICv2, SPI n is GSI n+32). */
 #define	RPI5BT_GSI_SPI_BASE	32u
 
@@ -130,6 +149,24 @@ unsigned	rpi5btGsi(unsigned spi);
 unsigned	rpi5btUartRegOffset(unsigned reg);
 uint32_t	rpi5btMcrSanitise(uint32_t mcr);
 int		rpi5btDivisor(int rclk, int baud);
+
+/*
+ * Pin controller dump: the log line for the words first .. first + n - 1
+ * of the window ("pinctrl +0x10: 00000000 ..."), n at most
+ * RPI5BT_PINS_ROW_WORDS.  Returns the length, 0 when buf is too small
+ * or the row is empty.
+ */
+size_t		rpi5btPinsRow(char *buf, size_t len, unsigned first,
+		    const uint32_t *words, unsigned n);
+
+/*
+ * Function select of the radio's pins 24 to 27: word with their 16 bits
+ * set to UART0, word with them put back to the saved value; every other
+ * bit is kept.  The function of pin (0 to 47) in an array of words.
+ */
+uint32_t	rpi5btPinMuxUart(uint32_t word);
+uint32_t	rpi5btPinMuxRestore(uint32_t word, uint32_t saved);
+unsigned	rpi5btPinFunction(const uint32_t *words, unsigned pin);
 
 /* UART: auto flow control in MCR, on top of uart(4)'s cached MCR. */
 enum rpi5btAfe	rpi5btAfeParse(int value);

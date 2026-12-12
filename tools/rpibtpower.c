@@ -28,8 +28,8 @@
 /*
  * rpibtpower: switch the power line of the on-board Bluetooth radio.
  *
- *   rpibtpower -f /dev/gpiocN -p pin [-H] [-I] [-R rtsDev -r rtsPin [-L]]
- *       on | off | cycle | status
+ *   rpibtpower -f /dev/gpiocN -p pin [-H] [-I]
+ *       [-R rtsDev -r rtsPin | -t rtsTty] [-L] on | off | cycle | status
  *
  * The line is active high (high = radio on), docs/hardware.md section 3.
  * Zero 2 W: -f /dev/gpioc0 -p 42.  Pi 4: the line is pin 0 of the firmware
@@ -50,6 +50,13 @@
  * expander, the RTS pin on the SoC): -R names that controller, default
  * /dev/gpioc0.
  *
+ * -t drives RTS through the modem control lines of the radio's own tty
+ * instead of a GPIO pin, for a board whose UART block owns the RTS pad
+ * (the Pi 5, docs/pi5.md): asserted, cleared and held by the same rules
+ * as the pin, the tty kept open until the command ends; with -L the
+ * command also waits RTS_TTY_HOLD_MS after asserting, since closing the
+ * tty drops RTS.  -r and -t are alternatives.
+ *
  * -L asserts RTS late: the pin is driven high while the power line rises
  * and through the settle wait, then low.  The Pi 4's radio (CYW43455)
  * powered up with its CTS already asserted answers HCI_Reset and vendor
@@ -60,11 +67,13 @@
 #include <sys/types.h>
 
 #include <err.h>
+#include <fcntl.h>
 #include <libgpio.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sysexits.h>
 #include <unistd.h>
 
@@ -76,6 +85,14 @@
 
 #define	DEFAULT_RTS_DEVICE	"/dev/gpioc0"
 
+/*
+ * With -t the tty closes when this command ends, and the close drops RTS.
+ * The Pi 5's radio (CYW43455) needs RTS asserted for a while after it
+ * powers up before it tolerates losing it: 0 ms fails, 300 ms passes
+ * (docs/pi5.md), so -L with -t holds the tty open this long.
+ */
+#define	RTS_TTY_HOLD_MS		500
+
 /* What the command line asked for. */
 struct options {
 	const char	*device;	/* controller of the power line */
@@ -86,6 +103,7 @@ struct options {
 	int		preset;		/* -H: configure with a preset level */
 	int		invertRead;	/* -I: invert the read-back always */
 	unsigned	settleMs;	/* -w: wait after the line goes high */
+	const char	*rtsTty;	/* -t: RTS through this tty, or NULL */
 };
 
 /* Print the usage line and exit. */
@@ -94,7 +112,8 @@ usage(void)
 {
 
 	fprintf(stderr, "usage: rpibtpower -f /dev/gpiocN -p pin [-H] [-I] "
-	    "[-R rtsDevice -r rtsPin [-L]] [-w ms] on|off|cycle|status\n");
+	    "[-R rtsDevice -r rtsPin | -t rtsTty] [-L] [-w ms] "
+	    "on|off|cycle|status\n");
 	exit(EX_USAGE);
 }
 
@@ -159,13 +178,38 @@ enum rtsState {
 	rtsReleased	/* input */
 };
 
-/* Put the RTS pin in a state; no-op without -r. */
+/*
+ * Put the tty's RTS line in a state: asserted sets it, held clears it,
+ * released leaves it.  The first call opens the tty without waiting for
+ * carrier; it stays open until the command ends.
+ */
+static void
+setRtsTty(const struct options *o, enum rtsState state)
+{
+	static int fd = -1;
+	int bits = TIOCM_RTS;
+
+	if (state == rtsReleased)
+		return;
+	if (fd < 0)
+		fd = open(o->rtsTty, O_RDWR | O_NONBLOCK | O_NOCTTY);
+	if (fd < 0)
+		err(EX_IOERR, "stage rts line: open %s", o->rtsTty);
+	if (ioctl(fd, state == rtsHeld ? TIOCMBIC : TIOCMBIS, &bits) < 0)
+		err(EX_IOERR, "stage rts line on %s", o->rtsTty);
+}
+
+/* Put the RTS pin or line in a state; no-op without -r or -t. */
 static void
 setRts(const struct options *o, enum rtsState state)
 {
 	gpio_handle_t handle;
 	int rc;
 
+	if (o->rtsTty != NULL) {
+		setRtsTty(o, state);
+		return;
+	}
 	if (o->rtsPin < 0)
 		return;
 	handle = openController(o->rtsDevice);
@@ -201,8 +245,11 @@ powerOn(const struct options *o, gpio_handle_t handle)
 	setRts(o, o->lateRts ? rtsHeld : rtsAsserted);
 	setPower(o, handle, 1);
 	sleepMs(o->settleMs);
-	if (o->lateRts)
+	if (o->lateRts) {
 		setRts(o, rtsAsserted);
+		if (o->rtsTty != NULL)
+			sleepMs(RTS_TTY_HOLD_MS);
+	}
 }
 
 /* Power the radio off: line low, then release the RTS pin. */
@@ -262,12 +309,12 @@ int
 main(int argc, char **argv)
 {
 	struct options o = { NULL, DEFAULT_RTS_DEVICE, -1, -1, 0, 0, 0,
-	    BT_WAIT_POWER_MS };
+	    BT_WAIT_POWER_MS, NULL };
 	gpio_handle_t handle;
 	const char *cmd;
 	int ch, rc;
 
-	while ((ch = getopt(argc, argv, "f:p:HILR:r:w:")) != -1) {
+	while ((ch = getopt(argc, argv, "f:p:HILR:r:t:w:")) != -1) {
 		switch (ch) {
 		case 'f':
 			o.device = optarg;
@@ -290,6 +337,9 @@ main(int argc, char **argv)
 		case 'r':
 			o.rtsPin = parsePin(optarg, "-r");
 			break;
+		case 't':
+			o.rtsTty = optarg;
+			break;
 		case 'w':
 			if (btParseWaitMs(optarg, &o.settleMs) != 0)
 				errx(EX_USAGE, "bad wait '%s': 0 to %u ms",
@@ -302,7 +352,8 @@ main(int argc, char **argv)
 	argc -= optind;
 	argv += optind;
 	if (o.device == NULL || o.pin < 0 || argc != 1 ||
-	    (o.lateRts && o.rtsPin < 0))
+	    (o.lateRts && o.rtsPin < 0 && o.rtsTty == NULL) ||
+	    (o.rtsPin >= 0 && o.rtsTty != NULL))
 		usage();
 	cmd = argv[0];
 
