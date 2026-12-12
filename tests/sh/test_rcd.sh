@@ -137,6 +137,20 @@ expectStatus "start, Pi 5" 0 "$rc"
 expectIn "start, Pi 5: power line" "$LOG" "rpibtpower -f /dev/gpioc0 -p 29 cycle"
 expectIn "start, Pi 5: tty" "$LOG" "rpibtfw -d /dev/cuau1 -s 115200"
 
+# Pi 5: RTS held through the tty's own modem lines while the radio powers
+# up, a pin and the flow route override it.
+reset; conf rpibt_tty=/dev/cuau1 rpibt_gpio_device=/dev/gpioc0 rpibt_power_pin=29 \
+    rpibt_rts_tty=YES
+runRc start
+expectStatus "start, Pi 5 with RTS through the tty" 0 "$rc"
+expectIn "start, Pi 5 with RTS through the tty: power" "$LOG" \
+    "rpibtpower -f /dev/gpioc0 -p 29 -t /dev/cuau1 -L cycle"
+reset; conf rpibt_tty=/dev/cuau1 rpibt_gpio_device=/dev/gpioc0 rpibt_power_pin=29 \
+    rpibt_rts_tty=YES rpibt_rts_pin=7
+runRc start
+expectIn "RTS pin wins over the tty" "$LOG" "rpibtpower -f /dev/gpioc0 -p 29 -R /dev/gpioc0 -r 7 cycle"
+expectNotIn "RTS pin wins over the tty: no -t" "$LOG" " -t "
+
 reset; conf rpibt_rts_gpio_device=/dev/gpioc2 rpibt_rts_pin=7 rpibt_firmware_dir=/d
 runRc start
 expectIn "rts device and pin" "$LOG" "$POWER -R /dev/gpioc2 -r 7 cycle"
@@ -361,6 +375,11 @@ expectEq "flow: one warning, CRTSCTS locked first, no RTS pin or -L" "$(lines \
     "$IGNORED" "$FLOWON" "$PI4 cycle" "$FW1M" "$ATTM" \
     "ngctl info ubt8hci:" "service bluetooth onestart ubt8" \
     "info: rpibt: ubt8 is up")" "$(cat "$LOG")"
+
+reset; flowConf rpibt_rts_tty=YES
+runRc start
+expectNotIn "flow: no RTS through the tty" "$LOG" " -t "
+expectNotIn "flow: RTS through the tty is dropped without a warning" "$LOG" "warn:"
 
 reset; flowConf "rpibt_power_flags=\"-L\""
 runRc start

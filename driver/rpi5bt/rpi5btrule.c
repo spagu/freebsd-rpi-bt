@@ -218,3 +218,31 @@ rpi5btAfeText(char *buf, size_t len, enum rpi5btAfe afe, uint32_t wrote,
 		break;
 	}
 }
+
+/*
+ * One log line of the pin controller dump: the byte offset of the first
+ * word, then the words as 8 hex digits.  The kernel's snprintf and the
+ * host's print the same text.
+ */
+size_t
+rpi5btPinsRow(char *buf, size_t len, unsigned first, const uint32_t *words,
+    unsigned n)
+{
+	size_t used;
+	unsigned i;
+	int r;
+
+	if (n == 0 || n > RPI5BT_PINS_ROW_WORDS || len == 0)
+		return (0);
+	r = snprintf(buf, len, "pinctrl +0x%02x:", first * 4);
+	if (r < 0 || (size_t)r >= len)
+		return (0);
+	used = (size_t)r;
+	for (i = 0; i < n; i++) {
+		r = snprintf(buf + used, len - used, " %08x", words[i]);
+		if (r < 0 || (size_t)r >= len - used)
+			return (0);
+		used += (size_t)r;
+	}
+	return (used);
+}

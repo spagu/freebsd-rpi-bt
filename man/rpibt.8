@@ -146,6 +146,24 @@ SoC pin held low while the radio is powered.
 The default is empty: none.
 On the Zero 2 W's mini UART route the radio answers only with pin 31
 held low.
+.It Va rpibt_rts_tty
+YES passes
+.Fl t
+and
+.Fl L
+to
+.Xr rpibtpower 8 :
+RTS is held inactive through the tty's own modem control lines while the
+radio powers up and asserted after.
+The default is NO.
+For the Pi 5, whose UART block owns the RTS pad, with
+.Va rpibt_tty
+set to the tty of
+.Xr rpi5bt 4 .
+Ignored when
+.Va rpibt_rts_pin
+is set or with
+.Va rpibt_flow .
 .It Va rpibt_rts_gpio_device
 GPIO controller of that pin.
 The default is

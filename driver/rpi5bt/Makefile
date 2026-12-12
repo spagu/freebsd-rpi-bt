@@ -6,7 +6,7 @@
 SYSDIR?=	/usr/src/sys
 
 KMOD=		rpi5bt
-SRCS=		rpi5bt.c rpi5bt_uart.c rpi5bt_afe.c rpi5btrule.c \
+SRCS=		rpi5bt.c rpi5bt_uart.c rpi5bt_afe.c rpi5bt_pins.c rpi5btrule.c \
 		rpi5btregs.c
 SRCS+=		acpi_if.h bus_if.h device_if.h ofw_bus_if.h \
 		uart_if.h opt_acpi.h opt_ddb.h opt_platform.h

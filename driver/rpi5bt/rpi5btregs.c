@@ -111,3 +111,27 @@ rpi5btDivisor(int rclk, int baud)
 		return (0);
 	return (divisor);
 }
+
+/* The UART0 function on pins 24 to 27, the other 16 bits of the word kept. */
+uint32_t
+rpi5btPinMuxUart(uint32_t word)
+{
+
+	return ((word & ~RPI5BT_PINMUX_MASK) | RPI5BT_PINMUX_UART);
+}
+
+/* The 16 bits of pins 24 to 27 from saved, the other 16 bits of word kept. */
+uint32_t
+rpi5btPinMuxRestore(uint32_t word, uint32_t saved)
+{
+
+	return ((word & ~RPI5BT_PINMUX_MASK) | (saved & RPI5BT_PINMUX_MASK));
+}
+
+/* The 4-bit function of pin in words (pin / 8 is the word). */
+unsigned
+rpi5btPinFunction(const uint32_t *words, unsigned pin)
+{
+
+	return ((words[pin / 8] >> (4 * (pin % 8))) & 0xfu);
+}

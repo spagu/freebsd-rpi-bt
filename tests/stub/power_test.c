@@ -17,13 +17,48 @@
 #include <sysexits.h>
 #include <unistd.h>
 
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdarg.h>
+#include <sys/ioctl.h>
+
 #include "../testlib.h"
 #include "gpiostub.h"
 #include "stubrun.h"
 
 int rpibtpowerMain(int argc, char **argv);
 
+/*
+ * Stand-in for ioctl(2): the modem line requests of -t are logged (and
+ * fail with STUB_IOCTL_FAIL set), everything else goes to the real call.
+ */
+int
+ioctl(int fd, unsigned long req, ...)
+{
+	static int (*real)(int, unsigned long, ...);
+	va_list ap;
+	void *arg;
+
+	if (req == TIOCMBIS || req == TIOCMBIC) {
+		stubLog("rts %s", req == TIOCMBIS ? "assert" : "clear");
+		if (getenv("STUB_IOCTL_FAIL") != NULL) {
+			errno = EIO;
+			return (-1);
+		}
+		return (0);
+	}
+	if (real == NULL)
+		real = (int (*)(int, unsigned long, ...))
+		    dlsym(RTLD_NEXT, "ioctl");
+	va_start(ap, req);
+	arg = va_arg(ap, void *);
+	va_end(ap);
+	return (real(fd, req, arg));
+}
+
 static struct runResult r;
+
+static void runFail(const char *line);
 
 /* Stand-in for usleep(3): log the wait, do not sleep. */
 int
@@ -352,6 +387,46 @@ testLateRts(void)
 }
 
 /*
+ * -t: RTS through the tty's modem lines (the Pi 5).  Held clears it,
+ * asserted sets it, released and status do not touch it; -r and -t exclude
+ * each other; a tty that does not open or an ioctl that fails names the
+ * stage.  /dev/null stands in for the tty: only the requests are logged.
+ */
+static void
+testRtsTty(void)
+{
+
+	runFresh("-f /dev/gpioc0 -p 29 -t /dev/null on");
+	CHECK_EQ(r.status, 0);
+	LOG("open /dev/gpioc0", "rts assert", "flags /dev/gpioc0 29 0x2",
+	    "phys /dev/gpioc0 29 0", "set /dev/gpioc0 29 1",
+	    "phys /dev/gpioc0 29 1", "sleep 150000", "close /dev/gpioc0");
+	runFresh("-f /dev/gpioc0 -p 29 -t /dev/null -L -w 40 cycle");
+	CHECK_EQ(r.status, 0);
+	LOG("open /dev/gpioc0", "flags /dev/gpioc0 29 0x2",
+	    "phys /dev/gpioc0 29 0", "set /dev/gpioc0 29 0",
+	    "phys /dev/gpioc0 29 0", "sleep 100000", "rts clear",
+	    "flags /dev/gpioc0 29 0x2", "phys /dev/gpioc0 29 0",
+	    "set /dev/gpioc0 29 1", "phys /dev/gpioc0 29 1", "sleep 40000",
+	    "rts assert", "sleep 500000", "close /dev/gpioc0");
+	run("-f /dev/gpioc0 -p 29 -t /dev/null off");
+	CHECK_EQ(r.status, 0);
+	CHECK_EQ(stubLogCount("rts"), 0);
+	OFF("/dev/gpioc0", 29);
+	run("-f /dev/gpioc0 -p 29 -t /dev/null status");
+	CHECK_EQ(stubLogCount("rts"), 0);
+	run("-f /dev/gpioc0 -p 29 -t /dev/null -r 7 on");
+	CHECK_EQ(r.status, EX_USAGE);
+	runFail("-f /dev/gpioc0 -p 29 -t /nonexistent/tty on");
+	failsWith(EX_IOERR, "stage rts line: open /nonexistent/tty");
+	CHECK_EQ(stubLogCount("set"), 0);	/* power line never driven */
+	setenv("STUB_IOCTL_FAIL", "1", 1);
+	runFail("-f /dev/gpioc0 -p 29 -t /dev/null on");
+	failsWith(EX_IOERR, "stage rts line on /dev/null");
+	unsetenv("STUB_IOCTL_FAIL");
+}
+
+/*
  * Pi 4 after boot: pin 0 is an input.  status prints the level, warns
  * that the radio's state is undefined and exits 1; off makes the pin an
  * output driven low; a pin turned back into an input warns again.
@@ -505,6 +580,7 @@ main(void)
 	testDetect();
 	testRts();
 	testLateRts();
+	testRtsTty();
 	testDirection();
 	testUsage();
 	testErrors();
