@@ -49,6 +49,7 @@ info() { echo "info: \$*" >> "$LOG"; }
 check_pidfile() { [ ! -e "$WORK/running" ] || echo 4242; }
 wait_for_pids() { echo "wait_for_pids \$*" >> "$LOG"; }
 load_kld() { echo "load_kld \$*" >> "$LOG"; [ ! -e "$WORK/fail.load_kld.\$1" ]; }
+kldstat() { [ -e "$WORK/loaded.\$3" ]; }
 kill() { echo "kill \$*" >> "$LOG"; rm -f "$WORK/running"; }
 run_rc_command() {
 	case \$1 in
@@ -93,7 +94,7 @@ lines() { printf '%s\n' "$@"; }
 
 # No stale stack by default: "ngctl info <node>hci:" fails.
 reset() {
-	rm -f "$WORK"/fail.* "$WORK"/oid.* "$WORK/running" "$WORK/reads"
+	rm -f "$WORK"/fail.* "$WORK"/loaded.* "$WORK"/oid.* "$WORK/running" "$WORK/reads"
 	: > "$WORK/fail.ngctl.info"
 }
 # pinFunc oid function: what bcm2835_gpio reports for a pin.
@@ -175,6 +176,11 @@ expectStatus "module load fails" 1 "$rc"
 expectEq "module load fails: stops there, nothing powered" "$(lines \
     "kenv hw.rpigio.write=1" "kenv hw.rpi5bt.uart=2" "load_kld rpigio" "load_kld rpi5bt")" \
     "$(cat "$LOG")"
+reset; : > "$WORK/loaded.rpigio"; conf "$P5MODS"
+runRc start
+expectStatus "module loaded already" 0 "$rc"
+expectNotIn "module loaded already: not loaded again" "$LOG" "load_kld rpigio"
+expectIn "module loaded already: the other one is" "$LOG" "load_kld rpi5bt"
 reset; conf "rpibt_modules=rpi5bt"
 runRc start
 expectStatus "modules without kenv" 0 "$rc"
