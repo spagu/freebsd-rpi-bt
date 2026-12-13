@@ -100,6 +100,16 @@ rpi5btAfeParse(int value)
 	return (RPI5BT_AFE_BAD);
 }
 
+/* 0 and 1 are off and on; anything else is off and gets logged. */
+enum rpi5btPullOpt
+rpi5btPullParse(int value)
+{
+
+	if (value == RPI5BT_PULLOPT_OFF || value == RPI5BT_PULLOPT_ON)
+		return ((enum rpi5btPullOpt)value);
+	return (RPI5BT_PULLOPT_BAD);
+}
+
 /*
  * The SMBIOS SKU, which the firmware writes as the board revision code
  * in up to 16 hex digits: a 32-bit new-style code of type Pi 5 Model B.
@@ -212,6 +222,38 @@ rpi5btAfeText(char *buf, size_t len, enum rpi5btAfe afe, uint32_t wrote,
 		break;
 	case RPI5BT_AFE_BAD:
 		snprintf(buf, len, "off: bad value");
+		break;
+	default:
+		snprintf(buf, len, "off");
+		break;
+	}
+}
+
+void
+rpi5btPullText(char *buf, size_t len, enum rpi5btPullState state,
+    uint32_t old)
+{
+
+	switch (state) {
+	case RPI5BT_PULLSTATE_BAD:
+		snprintf(buf, len, "off: bad value");
+		break;
+	case RPI5BT_PULLSTATE_NEEDS_PINS:
+		snprintf(buf, len, "off: needs hw.rpi5bt.pins=2");
+		break;
+	case RPI5BT_PULLSTATE_BUSY:
+		snprintf(buf, len, "not set: the register range is not free");
+		break;
+	case RPI5BT_PULLSTATE_SET:
+		snprintf(buf, len, "pull-up set on pins 25 and 27 "
+		    "(was 0x%03x)", (unsigned)(old & RPI5BT_PULL_MASK));
+		break;
+	case RPI5BT_PULLSTATE_DIFFERS:
+		snprintf(buf, len, "pull-up written, read back differs "
+		    "(was 0x%03x)", (unsigned)(old & RPI5BT_PULL_MASK));
+		break;
+	case RPI5BT_PULLSTATE_RESTORED:
+		snprintf(buf, len, "restored");
 		break;
 	default:
 		snprintf(buf, len, "off");

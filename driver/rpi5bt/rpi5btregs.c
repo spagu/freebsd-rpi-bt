@@ -135,3 +135,45 @@ rpi5btPinFunction(const uint32_t *words, unsigned pin)
 
 	return ((words[pin / 8] >> (4 * (pin % 8))) & 0xfu);
 }
+
+/* The byte offset of the word that holds the pull field of pin. */
+unsigned
+rpi5btPullOffset(unsigned pin)
+{
+	unsigned bit = RPI5BT_PULL_FIRST_BIT + 2 * pin;
+
+	return (RPI5BT_PULL_BASE + 4 * (bit / 32));
+}
+
+/* The bit of that word at which the 2-bit field of pin starts. */
+unsigned
+rpi5btPullShift(unsigned pin)
+{
+
+	return ((RPI5BT_PULL_FIRST_BIT + 2 * pin) % 32);
+}
+
+/* The 2-bit pull of pin in words (the window's words, from word 0). */
+unsigned
+rpi5btPullOf(const uint32_t *words, unsigned pin)
+{
+
+	return ((words[rpi5btPullOffset(pin) / 4] >>
+	    rpi5btPullShift(pin)) & 0x3u);
+}
+
+/* Pins 25 and 27 pulled up, the other 28 bits of the word kept. */
+uint32_t
+rpi5btPullUp(uint32_t word)
+{
+
+	return ((word & ~RPI5BT_PULL_MASK) | RPI5BT_PULL_UPBITS);
+}
+
+/* The two fields of pins 25 and 27 from saved, the rest of word kept. */
+uint32_t
+rpi5btPullRestore(uint32_t word, uint32_t saved)
+{
+
+	return ((word & ~RPI5BT_PULL_MASK) | (saved & RPI5BT_PULL_MASK));
+}

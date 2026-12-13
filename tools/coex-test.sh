@@ -5,11 +5,14 @@
 #
 # On-board coexistence test, Wi-Fi alone against Wi-Fi with Bluetooth
 # traffic, run as root (docs/coexistence.md):
-#   coex-test.sh -p wifiPeer -b btPeer [-i wlan] [-P port] [-M mbytes]
-#                [-c pings] [-r runs] [-m "modes" -W] [-A]
+#   coex-test.sh -p wifiPeer -b btPeer [-t pingTarget] [-i wlan] [-P port]
+#                [-M mbytes] [-c pings] [-r runs] [-m "modes" -W] [-A]
 # wifiPeer is the IP address of a host on the Wi-Fi that runs
 # `nc -l port > /dev/null`; btPeer the BD address of a Bluetooth device that
-# answers l2ping.  Per condition: ping latency, then TCP throughput
+# answers l2ping.  The ping latency is measured against pingTarget, the IP
+# address or name of a host on the Wi-Fi that answers ICMP; without -t that
+# is wifiPeer, which then has to answer both ICMP and TCP.  The TCP transfer
+# always goes to wifiPeer.  Per condition: ping latency, then TCP throughput
 # (dd | nc, the rate dd reports for mbytes MB), run runs times (default 3);
 # the report is the median of the runs.  "Alone" runs with the
 # Bluetooth stack stopped, "bt" with it started and an l2ping running.
@@ -36,6 +39,7 @@ fi
 btName=coex-test
 
 wifiPeer=
+pingPeer=
 btPeer=
 iface=wlan0
 port=5001
@@ -47,12 +51,13 @@ allowWrite=0
 btcSysctl=${RPIBT_BTC_SYSCTL:-hw.cywfm.btc_mode}
 ncFlags=${RPIBT_NC_FLAGS--N}
 pingFlags=${RPIBT_L2PING_FLAGS:-}
-usage="coex-test.sh -p wifiPeer -b btPeer [-i wlan] [-P port] [-M mbytes] [-c pings] [-r runs] [-m \"modes\" -W] [-A]"
+usage="coex-test.sh -p wifiPeer -b btPeer [-t pingTarget] [-i wlan] [-P port] [-M mbytes] [-c pings] [-r runs] [-m \"modes\" -W] [-A]"
 
-while getopts p:b:i:P:M:c:r:m:WA opt; do
+while getopts p:b:t:i:P:M:c:r:m:WA opt; do
 	case $opt in
 	p) wifiPeer=$OPTARG ;;
 	b) btPeer=$OPTARG ;;
+	t) pingPeer=$OPTARG ;;
 	i) iface=$OPTARG ;;
 	P) port=$OPTARG ;;
 	M) mbytes=$OPTARG ;;
@@ -67,6 +72,7 @@ done
 shift $((OPTIND - 1))
 [ $# -eq 0 ] || btUsage "$usage"
 [ -n "$wifiPeer" ] && [ -n "$btPeer" ] || btUsage "$usage"
+[ -n "$pingPeer" ] || pingPeer=$wifiPeer
 btNumber "$port" || btUsage "$usage"
 btNumber "$mbytes" || btUsage "$usage"
 btNumber "$pings" || btUsage "$usage"
@@ -77,7 +83,7 @@ done
 [ -z "$modes" ] || [ "$allowWrite" = 1 ] || btRefuse "-m writes the Wi-Fi firmware setting; it needs -W (owner's consent)"
 
 ifconfig "$iface" 2> /dev/null | grep -q 'status: associated' || btRefuse "$iface is not associated"
-ping -c 1 "$wifiPeer" > /dev/null 2>&1 || btRefuse "no answer from $wifiPeer"
+ping -c 1 "$pingPeer" > /dev/null 2>&1 || btRefuse "no answer from $pingPeer"
 startMode=$(sysctl -n "$btcSysctl" 2> /dev/null)
 if [ -z "$startMode" ]; then
 	[ -z "$modes" ] || btRefuse "$btcSysctl cannot be read; no mode to restore"
@@ -96,7 +102,7 @@ btKey btcModeStart "$startMode"
 # measureOnce: one ping run and one TCP transfer; sets got, loss, avg, mbit.
 measureOnce() {
 	out=$btWork/ping.out
-	ping -c "$pings" -i 0.2 "$wifiPeer" > "$out" 2>&1
+	ping -c "$pings" -i 0.2 "$pingPeer" > "$out" 2>&1
 	got=$(sed -n 's/.* \([0-9]*\) packets received.*/\1/p' "$out" | head -n 1)
 	loss=$(sed -n 's/.* \([0-9.]*\)% packet loss.*/\1/p' "$out" | head -n 1)
 	avg=$(sed -n 's/^round-trip.* = [0-9.]*\/\([0-9.]*\)\/.*/\1/p' "$out" | head -n 1)

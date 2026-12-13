@@ -78,6 +78,27 @@
 #define	RPI5BT_PINMUX_MASK	0xffffu
 #define	RPI5BT_PINMUX_UART	0x4443u
 
+/*
+ * Pull select: 2 bits per pin (0 none, 1 down, 2 up), a stream that starts
+ * at byte offset 0x1c of the window with the field of pin 0 at bit 18
+ * (RPI5BT_PULL_FIRST_BIT): pin n sits at bit 18 + 2 * n of that stream.
+ * That is the layout the board's twelve words fit: pins 24 to 29 read
+ * down, pin 30 none and pins 31 to 35 up, as the firmware sets them
+ * (docs/pi5.md, section 3).  The radio's inputs, pin 25 (BT_CTS) and
+ * pin 27 (BT_RXD), are the fields at bits 4 and 8 of the word at 0x24;
+ * the firmware leaves them down, the board's DTB asks for up.
+ */
+#define	RPI5BT_PULL_BASE	0x1cu
+#define	RPI5BT_PULL_FIRST_BIT	18u
+#define	RPI5BT_PULL_NONE	0u
+#define	RPI5BT_PULL_DOWN	1u
+#define	RPI5BT_PULL_UP		2u
+#define	RPI5BT_PIN_CTS		25u
+#define	RPI5BT_PIN_RXD		27u
+#define	RPI5BT_PULL_OFF		0x24u
+#define	RPI5BT_PULL_MASK	((3u << 4) | (3u << 8))
+#define	RPI5BT_PULL_UPBITS	((RPI5BT_PULL_UP << 4) | (RPI5BT_PULL_UP << 8))
+
 /* ACPI GSI of a GIC SPI on this board (MADT: GICv2, SPI n is GSI n+32). */
 #define	RPI5BT_GSI_SPI_BASE	32u
 
@@ -132,6 +153,23 @@ enum rpi5btAfe {
 	RPI5BT_AFE_BAD		/* any other tunable value: off, logged */
 };
 
+/* hw.rpi5bt.pull: the tunable, and what it did at this load. */
+enum rpi5btPullOpt {
+	RPI5BT_PULLOPT_OFF = 0,	/* tunable 0: the firmware's pull stays */
+	RPI5BT_PULLOPT_ON = 1,	/* tunable 1: pull-up on pins 25 and 27 */
+	RPI5BT_PULLOPT_BAD	/* any other value: off, logged */
+};
+
+enum rpi5btPullState {
+	RPI5BT_PULLSTATE_OFF = 0,
+	RPI5BT_PULLSTATE_BAD,		/* bad tunable value */
+	RPI5BT_PULLSTATE_NEEDS_PINS,	/* on, but hw.rpi5bt.pins is not 2 */
+	RPI5BT_PULLSTATE_BUSY,		/* the range is not free */
+	RPI5BT_PULLSTATE_SET,		/* written, read back as written */
+	RPI5BT_PULLSTATE_DIFFERS,	/* written, read back differs */
+	RPI5BT_PULLSTATE_RESTORED	/* put back at unload */
+};
+
 /* What the guards look at, gathered by rpi5bt.c. */
 struct rpi5btFacts {
 	const char	*product;	/* smbios.system.product */
@@ -168,6 +206,19 @@ uint32_t	rpi5btPinMuxUart(uint32_t word);
 uint32_t	rpi5btPinMuxRestore(uint32_t word, uint32_t saved);
 unsigned	rpi5btPinFunction(const uint32_t *words, unsigned pin);
 
+/*
+ * Pull of pins 25 and 27: the word at RPI5BT_PULL_OFF with their two
+ * fields set to pull-up (no other bit changes), and with their two fields
+ * put back to the saved word's.  The pull of pin (0 to 47) in an array of
+ * words, where its field is (byte offset, bit), and the tunable.
+ */
+uint32_t	rpi5btPullUp(uint32_t word);
+uint32_t	rpi5btPullRestore(uint32_t word, uint32_t saved);
+unsigned	rpi5btPullOf(const uint32_t *words, unsigned pin);
+unsigned	rpi5btPullOffset(unsigned pin);
+unsigned	rpi5btPullShift(unsigned pin);
+enum rpi5btPullOpt rpi5btPullParse(int value);
+
 /* UART: auto flow control in MCR, on top of uart(4)'s cached MCR. */
 enum rpi5btAfe	rpi5btAfeParse(int value);
 uint32_t	rpi5btMcrAfe(uint32_t mcr, bool on);
@@ -192,5 +243,14 @@ void	rpi5btUartText(char *buf, size_t len, enum rpi5btState state,
  */
 void	rpi5btAfeText(char *buf, size_t len, enum rpi5btAfe afe,
 	    uint32_t wrote, uint32_t readBack);
+
+/*
+ * hw.rpi5bt.pull_state: "off", "off: bad value", "off: needs
+ * hw.rpi5bt.pins=2", "not set: ...", "pull-up set on pins 25 and 27 (was
+ * 0x...)", "pull-up written, read back differs (was 0x...)", "restored".
+ * old is the word before the write; its two fields are shown.
+ */
+void	rpi5btPullText(char *buf, size_t len, enum rpi5btPullState state,
+	    uint32_t old);
 
 #endif /* _RPI5BTRULE_H_ */

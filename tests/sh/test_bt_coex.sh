@@ -5,7 +5,8 @@
 #
 # tools/coex-test.sh with stub commands (bt-stubs.sh): conditions alone and
 # with Bluetooth traffic, the btc_mode write behind -W and its restore,
-# parsed output of ping and dd, failures, refusals, usage.
+# parsed output of ping and dd, a separate ping target (-t), failures,
+# refusals, usage.
 #   sh tests/sh/test_bt_coex.sh
 
 NAME=coex-test
@@ -17,6 +18,7 @@ L=$W/log
 
 BT=b8:27:eb:aa:bb:cc
 WIFI=192.0.2.7
+PINGER=192.0.2.9
 MODE=$W/sysctl.hw.cywfm.btc_mode
 count() { grep -c -- "$1" "$L"; }
 setup() {
@@ -58,6 +60,33 @@ expectIn "-r 1: check counts" "$OUT" "check curAlonePing: 1 of 1 ok"
 expectIn "l2ping flags" "$L" "l2ping -a $BT -c 100000 -f"
 expectEq "stack running again (it was up)" yes "$([ -e "$W/up" ] && echo yes)"
 expectEq "stack was stopped for the alone part" 1 "$(count 'onestop')"
+
+# A separate ping target: ICMP goes to it, the TCP transfer to the peer.
+setup
+: > "$W/fail.ping.$WIFI"
+run coex-test.sh -p $WIFI -b $BT -t $PINGER
+expectStatus "peer answers TCP only, target answers ICMP" 0 "$rc"
+expectEq "pings go to the target" "6" "$(count "^ping -c 20 -i 0.2 $PINGER")"
+expectEq "the peer is not pinged" 0 "$(count "^ping .*$WIFI")"
+expectEq "the target is checked once before the run" 1 "$(count "^ping -c 1 $PINGER")"
+expectIn "tcp still goes to the peer" "$L" "nc -N $WIFI 5001"
+expectIn "ping keys" "$OUT" "curAloneRttAvgMs=2.5 curAloneLossPct=0.0"
+expectIn "closing line" "$OUT" "coex-test: 5 of 5 checks ok"
+setup
+: > "$W/fail.ping.$WIFI"
+run coex-test.sh -p $WIFI -b $BT
+expectStatus "without -t the peer must answer ICMP" 2 "$rc"
+expectIn "names the peer" "$OUT" "no answer from $WIFI"
+setup
+: > "$W/fail.ping.$PINGER"
+run coex-test.sh -p $WIFI -b $BT -t $PINGER
+expectStatus "the target does not answer" 2 "$rc"
+expectIn "names the target" "$OUT" "no answer from $PINGER"
+expectNotIn "nothing started" "$L" "onestart"
+setup
+run coex-test.sh -p $WIFI -b $BT -t $WIFI
+expectStatus "-t equal to the peer" 0 "$rc"
+expectEq "same as the default" "6" "$(count "^ping -c 20 -i 0.2 $WIFI")"
 
 # Writing the setting: only with -W; the original value comes back.
 setup
@@ -171,7 +200,7 @@ setup
 run coex-test.sh -b $BT
 expectStatus "no wifi peer" 2 "$rc"
 expectIn "usage text" "$OUT" "usage: coex-test.sh -p wifiPeer -b btPeer"
-for bad in "-p $WIFI" "-p $WIFI -b $BT -P 0" "-p $WIFI -b $BT -M x" "-p $WIFI -b $BT -c 0" "-p $WIFI -b $BT -r 0" \
+for bad in "-p $WIFI" "-p $WIFI -b $BT -P 0" "-p $WIFI -b $BT -M x" "-p $WIFI -b $BT -c 0" "-p $WIFI -b $BT -r 0" "-p $WIFI -b $BT -t" \
     "-p $WIFI -b $BT -m x -W" "-p $WIFI -b $BT -m '' -W extra" "-x"; do
 	setup
 	eval "run coex-test.sh $bad"

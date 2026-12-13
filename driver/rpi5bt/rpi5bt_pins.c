@@ -35,6 +35,10 @@
  * of word 0x0c that belong to them and no other bit, and puts the old
  * bits back when the module unloads.  The firmware leaves these pins as
  * plain GPIO, so without mode 2 nothing reaches the radio's UART pins.
+ * hw.rpi5bt.pull=1 (0 by default, needs mode 2) also sets the pull of the
+ * radio's inputs, pins 25 and 27, to up, the two 2-bit fields of word
+ * 0x24 and no other bit, and puts them back at unload (the firmware leaves
+ * them pulled down).
  *
  * Like check mode of the UART part, it adds a child of nexus0, reserves
  * the window, reads (writes), releases and deletes the child before the
@@ -58,11 +62,30 @@
 
 SYSCTL_DECL(_hw_rpi5bt);
 
+/*
+ * A field of the window this part writes: the word at off, the rule that
+ * sets it, the rule that puts it back, and the bits as found.
+ */
+struct rpi5btPinsField {
+	unsigned	off;
+	uint32_t	(*set)(uint32_t);
+	uint32_t	(*restore)(uint32_t, uint32_t);
+	bool		written;	/* the bits are ours */
+	uint32_t	saved;		/* the word before the write */
+};
+
+static struct rpi5btPinsField rpi5btPinsMux = {
+	RPI5BT_PINMUX_OFF, rpi5btPinMuxUart, rpi5btPinMuxRestore
+};
+static struct rpi5btPinsField rpi5btPinsPull = {
+	RPI5BT_PULL_OFF, rpi5btPullUp, rpi5btPullRestore
+};
+
 static int	rpi5btPinsMode = RPI5BT_MODE_OFF;
+static int	rpi5btPinsPullOpt = RPI5BT_PULLOPT_OFF;
 static bool	rpi5btPinsDone;
-static bool	rpi5btPinsWritten;	/* the function bits are ours */
-static uint32_t	rpi5btPinsSaved;	/* word 0x0c before the write */
 static char	rpi5btPinsState[RPI5BT_TEXT_LEN] = "off";
+static char	rpi5btPinsPullState[RPI5BT_TEXT_LEN] = "off";
 static device_t	rpi5btPinsNexus;
 
 SYSCTL_INT(_hw_rpi5bt, OID_AUTO, pins, CTLFLAG_RDTUN, &rpi5btPinsMode, 0,
@@ -70,14 +93,28 @@ SYSCTL_INT(_hw_rpi5bt, OID_AUTO, pins, CTLFLAG_RDTUN, &rpi5btPinsMode, 0,
     "pins 24-27");
 SYSCTL_STRING(_hw_rpi5bt, OID_AUTO, pins_state, CTLFLAG_RD, rpi5btPinsState,
     0, "What hw.rpi5bt.pins did at this load");
+SYSCTL_INT(_hw_rpi5bt, OID_AUTO, pull, CTLFLAG_RDTUN, &rpi5btPinsPullOpt, 0,
+    "Pull of pins 25 and 27 at load, with hw.rpi5bt.pins=2: 0 as the "
+    "firmware left it, 1 pull-up");
+SYSCTL_STRING(_hw_rpi5bt, OID_AUTO, pull_state, CTLFLAG_RD,
+    rpi5btPinsPullState, 0, "What hw.rpi5bt.pull did at this load");
+
+static void
+rpi5btPinsPullSetState(enum rpi5btPullState state, uint32_t old)
+{
+
+	rpi5btPullText(rpi5btPinsPullState, sizeof(rpi5btPinsPullState),
+	    state, old);
+}
 
 /*
- * Word 0x0c, the radio's pins: read it into *old, write the UART0 function
- * (or, with restore, the saved bits) and read it back.  Returns the word
- * read back, or 0xffffffff if the window is taken.
+ * One word of the window, the field's: read it into *old, write the set
+ * rule's word (or, with restore, the saved bits) and read it back.
+ * Returns the word read back, or 0xffffffff if the window is taken.
  */
 static uint32_t
-rpi5btPinsWrite(device_t child, bool restore, uint32_t *old)
+rpi5btPinsWrite(device_t child, struct rpi5btPinsField *f, bool restore,
+    uint32_t *old)
 {
 	struct resource *res;
 	uint32_t now;
@@ -89,11 +126,10 @@ rpi5btPinsWrite(device_t child, bool restore, uint32_t *old)
 	    RPI5BT_PINCTRL_SIZE, RF_ACTIVE);
 	if (res == NULL)
 		return (0xffffffffu);
-	*old = bus_read_4(res, RPI5BT_PINMUX_OFF);
-	bus_write_4(res, RPI5BT_PINMUX_OFF, restore ?
-	    rpi5btPinMuxRestore(*old, rpi5btPinsSaved) :
-	    rpi5btPinMuxUart(*old));
-	now = bus_read_4(res, RPI5BT_PINMUX_OFF);
+	*old = bus_read_4(res, f->off);
+	bus_write_4(res, f->off, restore ? f->restore(*old, f->saved) :
+	    f->set(*old));
+	now = bus_read_4(res, f->off);
 	(void)bus_release_resource(child, SYS_RES_MEMORY, rid, res);
 	return (now);
 }
@@ -104,14 +140,14 @@ rpi5btPinsSetUart(device_t child)
 {
 	uint32_t old, now;
 
-	now = rpi5btPinsWrite(child, false, &old);
+	now = rpi5btPinsWrite(child, &rpi5btPinsMux, false, &old);
 	if (now == 0xffffffffu) {
 		snprintf(rpi5btPinsState, sizeof(rpi5btPinsState),
 		    "not set: the register range is not free");
 		return;
 	}
-	rpi5btPinsSaved = old;
-	rpi5btPinsWritten = true;
+	rpi5btPinsMux.saved = old;
+	rpi5btPinsMux.written = true;
 	printf("rpi5bt: pins: word 0x%02x 0x%08x -> 0x%08x, read back "
 	    "0x%08x\n", RPI5BT_PINMUX_OFF, old, rpi5btPinMuxUart(old), now);
 	if (now == rpi5btPinMuxUart(old))
@@ -122,6 +158,25 @@ rpi5btPinsSetUart(device_t child)
 		snprintf(rpi5btPinsState, sizeof(rpi5btPinsState),
 		    "uart function written, read back differs (was 0x%04x)",
 		    old & RPI5BT_PINMUX_MASK);
+}
+
+/* hw.rpi5bt.pull=1: pull-up on pins 25 and 27; one store, read back, logged. */
+static void
+rpi5btPinsSetPull(device_t child)
+{
+	uint32_t old, now;
+
+	now = rpi5btPinsWrite(child, &rpi5btPinsPull, false, &old);
+	if (now == 0xffffffffu) {
+		rpi5btPinsPullSetState(RPI5BT_PULLSTATE_BUSY, 0);
+		return;
+	}
+	rpi5btPinsPull.saved = old;
+	rpi5btPinsPull.written = true;
+	printf("rpi5bt: pins: word 0x%02x 0x%08x -> 0x%08x, read back "
+	    "0x%08x\n", RPI5BT_PULL_OFF, old, rpi5btPullUp(old), now);
+	rpi5btPinsPullSetState(now == rpi5btPullUp(old) ?
+	    RPI5BT_PULLSTATE_SET : RPI5BT_PULLSTATE_DIFFERS, old);
 }
 
 static void
@@ -149,11 +204,23 @@ static void
 rpi5btPinsIdentify(driver_t *driver, device_t parent)
 {
 	enum rpi5btMode mode;
+	enum rpi5btPullOpt pull;
 	device_t child;
 
 	if (rpi5btPinsDone || device_get_unit(parent) != 0)
 		return;
 	mode = rpi5btModeGet("pins", &rpi5btPinsMode);
+	TUNABLE_INT_FETCH("hw.rpi5bt.pull", &rpi5btPinsPullOpt);
+	pull = rpi5btPullParse(rpi5btPinsPullOpt);
+	if (pull == RPI5BT_PULLOPT_BAD) {
+		printf("rpi5bt: hw.rpi5bt.pull=%d is not 0 or 1: off\n",
+		    rpi5btPinsPullOpt);
+		rpi5btPinsPullSetState(RPI5BT_PULLSTATE_BAD, 0);
+		pull = RPI5BT_PULLOPT_OFF;
+	} else if (pull == RPI5BT_PULLOPT_ON && mode != RPI5BT_MODE_USE) {
+		rpi5btPinsPullSetState(RPI5BT_PULLSTATE_NEEDS_PINS, 0);
+		pull = RPI5BT_PULLOPT_OFF;
+	}
 	if (mode == RPI5BT_MODE_OFF)
 		return;
 	if (rpi5btGuardsHold("pins") != RPI5BT_GUARD_OK)
@@ -170,27 +237,38 @@ rpi5btPinsIdentify(driver_t *driver, device_t parent)
 	rpi5btPinsDump(child);
 	if (mode == RPI5BT_MODE_USE)
 		rpi5btPinsSetUart(child);
+	if (pull == RPI5BT_PULLOPT_ON)
+		rpi5btPinsSetPull(child);
 	rpi5btDeleteChild(child);
 }
 
-/* Unload: put the 16 bits of pins 24 to 27 back to what they were. */
+/* Unload: put the fields back to what they were (the pull first). */
 static void
 rpi5btPinsRestore(void)
 {
 	device_t child;
 	uint32_t old, now;
 
-	if (!rpi5btPinsWritten)
+	if (!rpi5btPinsMux.written && !rpi5btPinsPull.written)
 		return;
-	rpi5btPinsWritten = false;
 	child = rpi5btAddChild(rpi5btPinsNexus, "rpi5btpins");
 	if (child == NULL)
 		return;
-	now = rpi5btPinsWrite(child, true, &old);
+	if (rpi5btPinsPull.written) {
+		rpi5btPinsPull.written = false;
+		now = rpi5btPinsWrite(child, &rpi5btPinsPull, true, &old);
+		printf("rpi5bt: pins: word 0x%02x 0x%08x -> restored, read "
+		    "back 0x%08x\n", RPI5BT_PULL_OFF, old, now);
+		rpi5btPinsPullSetState(RPI5BT_PULLSTATE_RESTORED, 0);
+	}
+	if (rpi5btPinsMux.written) {
+		rpi5btPinsMux.written = false;
+		now = rpi5btPinsWrite(child, &rpi5btPinsMux, true, &old);
+		printf("rpi5bt: pins: word 0x%02x 0x%08x -> restored, read "
+		    "back 0x%08x\n", RPI5BT_PINMUX_OFF, old, now);
+		snprintf(rpi5btPinsState, sizeof(rpi5btPinsState), "restored");
+	}
 	rpi5btDeleteChild(child);
-	printf("rpi5bt: pins: word 0x%02x 0x%08x -> restored, read back "
-	    "0x%08x\n", RPI5BT_PINMUX_OFF, old, now);
-	snprintf(rpi5btPinsState, sizeof(rpi5btPinsState), "restored");
 }
 
 static int

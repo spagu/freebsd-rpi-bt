@@ -6,7 +6,8 @@
 # tools/link-test.sh with stub commands (bt-stubs.sh): pairing with a
 # scratch hcsecd configuration and an sdpd, a run without pairing (-P), l2ping,
 # sdpcontrol, counters, stop/start under traffic, cleanup, INT and TERM
-# during an l2ping, failures, refusals, usage.
+# during an l2ping, the time limit of the l2ping phases (a peer that goes
+# away), failures, refusals, usage.
 #   sh tests/sh/test_bt_link.sh
 
 NAME=link-test
@@ -17,9 +18,33 @@ L=$W/log
 . "$(dirname "$0")/bt-stubs.sh"
 
 PEER=b8:27:eb:aa:bb:cc
+
+# timeout(1) is not part of the stub set: it logs to timeout.log (not to the
+# call log) and runs the command for at most the given seconds of real time;
+# the command ended by the limit gives status 124, as the real one does.  TERM
+# sent to it reaches the command.
+cat > "$BIN/timeout" << 'BODY'
+#!/bin/sh
+echo "$*" >> "$W/timeout.log"
+d=$1
+shift
+"$@" &
+c=$!
+trap 'kill $c 2> /dev/null; wait $c; exit 143' TERM
+"$REALSLEEP" "$d" && kill $c 2> /dev/null &
+k=$!
+wait $c
+r=$?
+kill $k 2> /dev/null
+[ "$r" != 143 ] || exit 124
+exit $r
+BODY
+chmod +x "$BIN/timeout"
+rm -f "$W/timeout.log"
 count() { grep -c -- "$1" "$L"; }
 
 reset
+rm -f "$W/timeout.log"
 run link-test.sh -a $PEER
 expectStatus "defaults: 1000 packets, 10 cycles" 0 "$rc"
 expectIn "start" "$OUT" "check start: 1 of 1 ok"
@@ -50,6 +75,9 @@ expectIn "sdpd key" "$OUT" "sdpServer=started"
 expectIn "sdpd stopped at exit" "$L" "sdpd: TERM"
 expectEq "traffic per cycle, one pairing ping, one run" "12" "$(count '^l2ping ')"
 expectEq "stack stopped again (it was down)" "service rpibt onestop" "$(tail -n 1 "$L")"
+expectIn "counted run limited: count plus 60 s" "$W/timeout.log" "1060 l2ping -a $PEER -c 1000"
+expectIn "pairing ping limited to 30 s" "$W/timeout.log" "30 l2ping -a $PEER -c 1"
+expectNotIn "no timeout key when nothing timed out" "$OUT" "l2pingTimedOut"
 expectEq "scratch directory removed" 0 "$(ls "$W/tmp" | wc -l | tr -d ' ')"
 
 # -P: no hcsecd, no authentication, no pairing check, one l2ping fewer.
@@ -119,6 +147,59 @@ reset
 : > "$W/fail.hccontrol.read_authentication_enable"
 run link-test.sh -a $PEER -c 2 -n 1
 expectNotIn "unreadable setting: no write 0" "$L" "write_authentication_enable 0"
+
+# The limit: -T, RPIBT_L2PING_LIMIT.
+reset
+rm -f "$W/timeout.log"
+run link-test.sh -a $PEER -c 3 -n 1 -T 90
+expectStatus "-T" 0 "$rc"
+expectIn "counted run under -T" "$W/timeout.log" "90 l2ping -a $PEER -c 3"
+expectIn "pairing ping under 30 s" "$W/timeout.log" "30 l2ping -a $PEER -c 1"
+reset
+rm -f "$W/timeout.log"
+export RPIBT_L2PING_LIMIT=12; run link-test.sh -a $PEER -c 3 -n 1 -P; unset RPIBT_L2PING_LIMIT
+expectStatus "limit from the variable" 0 "$rc"
+expectIn "counted run under the variable" "$W/timeout.log" "12 l2ping -a $PEER -c 3"
+reset
+rm -f "$W/timeout.log"
+export RPIBT_L2PING_LIMIT=12; run link-test.sh -a $PEER -c 3 -n 1 -P -T 15; unset RPIBT_L2PING_LIMIT
+expectIn "-T wins over the variable" "$W/timeout.log" "15 l2ping -a $PEER -c 3"
+reset
+rm -f "$W/timeout.log"
+run link-test.sh -a $PEER -c 3 -n 1 -T 10
+expectIn "pairing ping under a shorter limit" "$W/timeout.log" "10 l2ping -a $PEER -c 1"
+
+# The peer goes away during the counted run: the l2ping ends by the limit
+# (the stub hangs 30 s), the check fails with the reason, the later phases
+# are not run, the stack is back as found, the status is 1.
+reset
+: > "$W/hang.l2ping"
+t0=$(date +%s)
+run link-test.sh -a $PEER -P -c 5 -T 1
+t1=$(date +%s)
+expectStatus "peer gone during the counted run" 1 "$rc"
+expectEq "ended within the limit, not after the hang" 1 "$((t1 - t0 < 10))"
+expectIn "check fails" "$OUT" "check l2ping: 0 of 5 FAILED"
+expectIn "failure line names the limit" "$OUT" "detail: l2ping did not finish within 1 s; peer gone or link stuck"
+expectIn "timed out key" "$OUT" "l2pingTimedOut=1"
+expectIn "closing line" "$OUT" "link-test: 2 of 3 checks ok"
+expectNotIn "no sdp after the timeout" "$L" "sdpcontrol"
+expectNotIn "no cycles after the timeout" "$OUT" "cycleUnderTraffic"
+expectIn "l2ping ended by the limit" "$L" "l2ping: killed"
+expectEq "stack stopped again" "service rpibt onestop" "$(tail -n 1 "$L")"
+
+# The peer goes away before the pairing ping answers.
+reset
+rm -f "$W/timeout.log"
+: > "$W/hang.l2ping"
+run link-test.sh -a $PEER -c 5 -n 1 -T 1
+expectStatus "peer gone during the pairing ping" 1 "$rc"
+expectIn "pairing check fails" "$OUT" "check pairing: 0 of 1 FAILED"
+expectIn "failure line names the limit" "$OUT" "detail: l2ping did not finish within 1 s; peer gone or link stuck"
+expectNotIn "counted run not started" "$W/timeout.log" "-c 5"
+expectIn "hcsecd stopped" "$L" "hcsecd: TERM"
+expectEq "authentication off again" "hccontrol -n ubt8hci write_authentication_enable 0" "$(grep write_authentication_enable "$L" | tail -n 1)"
+expectEq "stack stopped again" "service rpibt onestop" "$(tail -n 1 "$L")"
 
 # Under timeout(1) the script refuses before it touches anything.
 reset
@@ -204,7 +285,7 @@ reset
 run link-test.sh
 expectStatus "no peer" 2 "$rc"
 expectIn "usage text" "$OUT" "usage: link-test.sh -a peer"
-for bad in "-a nonsense" "-a $PEER -c 0" "-a $PEER -n x" "-a $PEER extra" "-x" "-P"; do
+for bad in "-a nonsense" "-a $PEER -c 0" "-a $PEER -n x" "-a $PEER -T 0" "-a $PEER -T x" "-a $PEER extra" "-x" "-P"; do
 	reset
 	run link-test.sh $bad
 	expectStatus "bad argument: $bad" 2 "$rc"

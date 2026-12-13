@@ -267,6 +267,90 @@ testPinMux(void)
 	CHECK_EQ(rpi5btPinMuxRestore(0x44004443u, 0xffff0000u), 0x44000000u);
 }
 
+/*
+ * Pull fields of the radio's input pins 25 (CTS) and 27 (RXD), from the same
+ * twelve words: the board's own read, with the pull set by the firmware
+ * (pins 24 to 29 down, 30 none, 31 to 35 up).
+ */
+static void
+testPull(void)
+{
+	static const uint32_t before[RPI5BT_PINCTRL_WORDS] = {
+		0x00065670, 0x11000000, 0, 0x44000000, 0x00003434, 0,
+		0, 0x15556999, 0x16555555, 0x16aa1555, 0x15555555, 0x00aaaa59
+	};
+	uint32_t after[RPI5BT_PINCTRL_WORDS];
+	char buf[RPI5BT_TEXT_LEN];
+	unsigned pin;
+
+	/* The tunable: 0 and 1, anything else is off and gets logged. */
+	CHECK_EQ(rpi5btPullParse(0), RPI5BT_PULLOPT_OFF);
+	CHECK_EQ(rpi5btPullParse(1), RPI5BT_PULLOPT_ON);
+	CHECK_EQ(rpi5btPullParse(2), RPI5BT_PULLOPT_BAD);
+	CHECK_EQ(rpi5btPullParse(-1), RPI5BT_PULLOPT_BAD);
+
+	/* The layout, read on pins whose pull the firmware sets itself. */
+	for (pin = 24; pin < 30; pin++)
+		CHECK_EQ(rpi5btPullOf(before, pin), RPI5BT_PULL_DOWN);
+	CHECK_EQ(rpi5btPullOf(before, 30), RPI5BT_PULL_NONE);
+	for (pin = 31; pin < 36; pin++)
+		CHECK_EQ(rpi5btPullOf(before, pin), RPI5BT_PULL_UP);
+	CHECK_EQ(rpi5btPullOf(before, 37), RPI5BT_PULL_DOWN);
+	CHECK_EQ(rpi5btPullOf(before, 38), RPI5BT_PULL_NONE);
+
+	/* The constants agree with the layout. */
+	CHECK_EQ(RPI5BT_PULL_OFF, rpi5btPullOffset(RPI5BT_PIN_CTS));
+	CHECK_EQ(RPI5BT_PULL_OFF, rpi5btPullOffset(RPI5BT_PIN_RXD));
+	CHECK_EQ(rpi5btPullOffset(0), 0x1cu);
+	CHECK_EQ(rpi5btPullOffset(6), 0x1cu);
+	CHECK_EQ(rpi5btPullOffset(7), 0x20u);
+	CHECK_EQ(rpi5btPullOffset(30), 0x24u);
+	CHECK_EQ(rpi5btPullOffset(47), 0x28u);
+	CHECK_EQ(rpi5btPullShift(25), 4u);
+	CHECK_EQ(rpi5btPullShift(27), 8u);
+	CHECK_EQ(rpi5btPullShift(0), 18u);
+	CHECK_EQ(RPI5BT_PULL_MASK, 0x330u);
+	CHECK_EQ(RPI5BT_PULL_UPBITS, 0x220u);
+	CHECK_EQ(RPI5BT_PULL_OFF / 4, 9u);
+
+	/* Pull-up on 25 and 27 only: every other field of the word stays. */
+	CHECK_EQ(before[9], 0x16aa1555u);
+	CHECK_EQ(rpi5btPullUp(before[9]), 0x16aa1665u);
+	memcpy(after, before, sizeof(after));
+	after[RPI5BT_PULL_OFF / 4] = rpi5btPullUp(before[RPI5BT_PULL_OFF / 4]);
+	CHECK_EQ(rpi5btPullOf(after, 25), RPI5BT_PULL_UP);
+	CHECK_EQ(rpi5btPullOf(after, 27), RPI5BT_PULL_UP);
+	CHECK_EQ(rpi5btPullOf(after, 24), RPI5BT_PULL_DOWN);
+	CHECK_EQ(rpi5btPullOf(after, 26), RPI5BT_PULL_DOWN);
+	CHECK_EQ(rpi5btPullOf(after, 28), RPI5BT_PULL_DOWN);
+	CHECK_EQ(rpi5btPullOf(after, 30), RPI5BT_PULL_NONE);
+	CHECK_EQ(rpi5btPullOf(after, 31), RPI5BT_PULL_UP);
+	CHECK_EQ(rpi5btPullUp(after[9]), after[9]);
+	/* A field that was none or up before ends up, too. */
+	CHECK_EQ(rpi5btPullUp(0), 0x220u);
+	CHECK_EQ(rpi5btPullUp(0xffffffffu), 0xffffffffu & ~0x110u);
+	/* Restore gives the old word; only the two fields of saved count. */
+	CHECK_EQ(rpi5btPullRestore(after[9], before[9]), before[9]);
+	CHECK_EQ(rpi5btPullRestore(0xffffffffu, 0x00000110u), 0xfffffddfu);
+	CHECK_EQ(rpi5btPullRestore(0x16aa1665u, 0xffffffffu), 0x16aa1775u);
+
+	/* The state text. */
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_OFF, 0);
+	CHECK_STR(buf, "off");
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_BAD, 0);
+	CHECK_STR(buf, "off: bad value");
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_NEEDS_PINS, 0);
+	CHECK_STR(buf, "off: needs hw.rpi5bt.pins=2");
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_BUSY, 0);
+	CHECK_STR(buf, "not set: the register range is not free");
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_SET, 0x16aa1555u);
+	CHECK_STR(buf, "pull-up set on pins 25 and 27 (was 0x110)");
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_DIFFERS, 0x16aa1555u);
+	CHECK_STR(buf, "pull-up written, read back differs (was 0x110)");
+	rpi5btPullText(buf, sizeof(buf), RPI5BT_PULLSTATE_RESTORED, 0);
+	CHECK_STR(buf, "restored");
+}
+
 /* The pin controller dump: window, rows, short buffers. */
 static void
 testPins(void)
@@ -304,5 +388,6 @@ main(void)
 	testTexts();
 	testPins();
 	testPinMux();
+	testPull();
 	return (testDone("test_rpi5btrule"));
 }
