@@ -31,6 +31,15 @@
  * with -n, read the GAP Device Name with Read By Type.  The stack opens
  * the LE link itself if none exists (docs/low-energy.md sections 2 and 3).
  * Exit 0 when every request got an answer, an ATT Error Response included.
+ *
+ * With -R the program is the other end: FreeBSD has no ATT server and an
+ * LE socket cannot listen, but connect(2) to a peer that already holds an
+ * LE link to this host opens the ATT channel on that link without a new
+ * connection (ng_l2cap_l2ca_con_req finds it by address).  The program
+ * then answers Exchange MTU and the Device Name read (-N) until the
+ * channel closes or nothing arrives for -w seconds.  ATT PDUs that arrive
+ * before the channel is open are dropped by L2CAP, so the client side
+ * waits -d milliseconds before its first request.
  */
 
 #include <sys/types.h>
@@ -62,12 +71,17 @@ static int quiet;		/* -q: key=value lines instead of prose */
 static int waitMs;		/* -w in milliseconds */
 static int otherPdus;		/* peer PDUs answered or ignored meanwhile */
 
+#define DELAY_MAX	60000	/* ms: -d */
+#define NAME_DEFAULT	"rpibt"
+
 /* Print the option summary and leave with EX_USAGE. */
 static void
 usage(void)
 {
 	fprintf(stderr, "usage: rpibtatt -a address [-t public|random] "
-	    "[-m mtu] [-n] [-w seconds] [-q]\n");
+	    "[-m mtu] [-n] [-d ms] [-w seconds] [-q]\n"
+	    "       rpibtatt -R -a address [-t public|random] [-m mtu] "
+	    "[-N name] [-w seconds] [-q]\n");
 	exit(EX_USAGE);
 }
 
@@ -281,22 +295,94 @@ attName(int fd)
 	return (0);
 }
 
+/*
+ * Server side (-R): answer every request until the channel closes or no
+ * PDU arrives for waitMs.  0 when at least one request was answered,
+ * EX_IOERR when an answer could not be sent.
+ */
+static int
+attServe(int fd, struct btAttServer *s)
+{
+	struct pollfd p;
+	uint8_t pdu[PDU_MAX], rsp[PDU_MAX];
+	const char *end;
+	ssize_t got;
+	size_t n;
+	int r, rc = 0;
+
+	for (;;) {
+		p.fd = fd;
+		p.events = POLLIN;
+		p.revents = 0;
+		r = poll(&p, 1, waitMs);
+		if (r < 0) {
+			warn("poll");
+			end = "error";
+			break;
+		}
+		if (r == 0) {
+			end = "idle";
+			break;
+		}
+		got = recv(fd, pdu, sizeof(pdu), 0);
+		if (got <= 0) {
+			/* The link went away: a normal end for a server. */
+			end = got == 0 ? "closed" : "error";
+			if (got < 0 && !quiet)
+				warn("recv");
+			break;
+		}
+		n = btAttServe(s, pdu, (size_t)got, rsp, sizeof(rsp));
+		if (n == 0) {
+			otherPdus++;
+			continue;
+		}
+		if ((rc = attSend(fd, rsp, n)) != 0) {
+			end = "error";
+			break;
+		}
+	}
+	if (quiet)
+		printf("end=%s\nrequests=%u\nnameReads=%u\nclientMtu=%u\n"
+		    "attMtu=%u\n", end, s->requests, s->nameReads, s->clientMtu,
+		    s->attMtu);
+	else
+		printf("served:     %u requests, %u name reads, client MTU %u, "
+		    "in use %u; %s\n", s->requests, s->nameReads, s->clientMtu,
+		    s->attMtu, end);
+	if (rc != 0)
+		return (rc);
+	return (s->requests > 0 ? 0 : EX_UNAVAILABLE);
+}
+
 int
 main(int argc, char **argv)
 {
 	struct btAddr peer;
+	struct btAttServer srv;
 	char text[18];
+	const char *name = NAME_DEFAULT;
 	uint16_t clientMtu = BT_ATT_MTU_MIN;
-	int haveAddr = 0, randomAddr = 0, readName = 0, ch, fd, r;
+	int haveAddr = 0, randomAddr = 0, readName = 0, serve = 0, ch, fd, r;
+	long delayMs = 0;
 
 	waitMs = WAIT_DEFAULT * 1000;
-	while ((ch = getopt(argc, argv, "a:m:nqt:w:")) != -1) {
+	while ((ch = getopt(argc, argv, "a:d:m:N:nqRt:w:")) != -1) {
 		switch (ch) {
 		case 'a':
 			if (btAddrParse(optarg, &peer) != 0)
 				errx(EX_USAGE, "-a: not an address: %s",
 				    optarg);
 			haveAddr = 1;
+			break;
+		case 'd':
+			delayMs = parseNumber(optarg, 0, DELAY_MAX, 'd');
+			break;
+		case 'N':
+			name = optarg;
+			break;
+		case 'R':
+			serve = 1;
 			break;
 		case 'm':
 			clientMtu = (uint16_t)parseNumber(optarg,
@@ -325,10 +411,24 @@ main(int argc, char **argv)
 		usage();
 	if (!quiet) {
 		btAddrFormat(&peer, text);
-		printf("peer:       %s %s\n", text, randomAddr ? "random" :
-		    "public");
+		printf("peer:       %s %s%s\n", text, randomAddr ? "random" :
+		    "public", serve ? ", answering as server" : "");
 	}
 	fd = attOpen(&peer, randomAddr);
+	if (serve) {
+		memset(&srv, 0, sizeof(srv));
+		srv.name = (const uint8_t *)name;
+		srv.nameLen = strlen(name);
+		srv.rxMtu = clientMtu;
+		srv.attMtu = BT_ATT_MTU_MIN;
+		r = attServe(fd, &srv);
+		if (quiet)
+			printf("otherPdus=%d\n", otherPdus);
+		close(fd);
+		return (r);
+	}
+	if (delayMs > 0)
+		usleep((useconds_t)delayMs * 1000);
 	r = attMtu(fd, clientMtu);
 	if (r == 0 && readName)
 		r = attName(fd);

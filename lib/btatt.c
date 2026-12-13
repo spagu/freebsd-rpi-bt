@@ -34,6 +34,8 @@
  * entries of handle and value.
  */
 
+#include <string.h>
+
 #include "btatt.h"
 
 /* Read a little-endian 16-bit value. */
@@ -85,6 +87,16 @@ btAttErrorResponse(uint8_t *out, size_t outSize, uint8_t reqOpcode,
 	putLe16(out + 2, handle);
 	out[4] = code;
 	return (5);
+}
+
+size_t
+btAttMtuResponse(uint8_t *out, size_t outSize, uint16_t mtu)
+{
+	if (out == NULL || outSize < 3)
+		return (0);
+	out[0] = BT_ATT_MTU_RSP;
+	putLe16(out + 1, mtu);
+	return (3);
 }
 
 size_t
@@ -176,6 +188,77 @@ btAttClassify(const uint8_t *pdu, size_t len, uint8_t reqOpcode,
 		return (BT_ATT_BAD);
 	/* Known or unknown request: a server answers Request Not Supported. */
 	return (BT_ATT_REQUEST);
+}
+
+/* Answer to a Read By Type Request (pdu, len); length or 0. */
+static size_t
+serveReadByType(struct btAttServer *s, const uint8_t *pdu, size_t len,
+    uint8_t *out, size_t outSize)
+{
+	uint16_t start, end;
+	size_t n;
+
+	if (len != 7 && len != 21)
+		return (btAttErrorResponse(out, outSize, pdu[0], 0,
+		    BT_ATT_ERR_INVALID_PDU));
+	start = getLe16(pdu + 1);
+	end = getLe16(pdu + 3);
+	if (start == 0 || start > end)
+		return (btAttErrorResponse(out, outSize, pdu[0], start,
+		    BT_ATT_ERR_INVALID_HANDLE));
+	/* A 128-bit type is never the Device Name here. */
+	if (len != 7 || getLe16(pdu + 5) != BT_ATT_UUID_DEVICE_NAME ||
+	    start > BT_ATT_NAME_HANDLE || end < BT_ATT_NAME_HANDLE)
+		return (btAttErrorResponse(out, outSize, pdu[0], start,
+		    BT_ATT_ERR_NOT_FOUND));
+	if (outSize < 4)
+		return (0);
+	n = s->nameLen;
+	if (n > (size_t)s->attMtu - 4)
+		n = (size_t)s->attMtu - 4;
+	if (n > BT_ATT_RBT_VALUE_MAX)
+		n = BT_ATT_RBT_VALUE_MAX;
+	if (n > outSize - 4)
+		n = outSize - 4;
+	out[0] = BT_ATT_READ_BY_TYPE_RSP;
+	out[1] = (uint8_t)(n + 2);
+	putLe16(out + 2, BT_ATT_NAME_HANDLE);
+	memcpy(out + 4, s->name, n);
+	s->nameReads++;
+	return (n + 4);
+}
+
+size_t
+btAttServe(struct btAttServer *s, const uint8_t *pdu, size_t len,
+    uint8_t *out, size_t outSize)
+{
+	uint8_t op;
+	size_t n;
+
+	if (s == NULL || pdu == NULL || out == NULL || len == 0)
+		return (0);
+	op = pdu[0];
+	/* Nothing a server answers: commands, server PDUs, responses. */
+	if ((op & BT_ATT_CMD_FLAG) != 0 || op == BT_ATT_NOTIFY ||
+	    op == BT_ATT_INDICATE || op == BT_ATT_MULTI_NOTIFY ||
+	    op == BT_ATT_ERROR_RSP || isResponse(op))
+		return (0);
+	if (op == BT_ATT_MTU_REQ) {
+		if (len != 3)
+			n = btAttErrorResponse(out, outSize, op, 0,
+			    BT_ATT_ERR_INVALID_PDU);
+		else if ((n = btAttMtuResponse(out, outSize, s->rxMtu)) != 0) {
+			s->clientMtu = getLe16(pdu + 1);
+			s->attMtu = btAttMtuUsed(s->clientMtu, s->rxMtu);
+		}
+	} else if (op == BT_ATT_READ_BY_TYPE_REQ)
+		n = serveReadByType(s, pdu, len, out, outSize);
+	else
+		n = btAttErrorResponse(out, outSize, op, 0,
+		    BT_ATT_ERR_NOT_SUPPORTED);
+	if (n != 0)
+		s->requests++;
+	return (n);
 }
 
 uint16_t
