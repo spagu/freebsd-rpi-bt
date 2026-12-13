@@ -43,9 +43,22 @@
 #   rpibt_node             netgraph node name, ubt<unit> (rc.d/bluetooth)
 #   rpibt_stack            YES = `service bluetooth onestart <node>`
 #   rpibt_bindir           where rpibtpower, rpibtfw, rpibtattach are
+#   rpibt_kenv             name=value pairs set with kenv(1) at start,
+#                          before rpibt_modules load, so that their
+#                          tunables apply without loader.conf; the Pi 5:
+#                          "hw.rpigio.write=1 hw.rpi5bt.pins=2
+#                          hw.rpi5bt.uart=2".  Default empty
+#   rpibt_modules          modules loaded at start (load_kld), in order,
+#                          before anything is powered; one that is loaded
+#                          already is left alone, none is unloaded at
+#                          stop.  The Pi 5: "rpigio rpi5bt".  Default empty
 #
 # ng_tty and ng_h4 are loaded by rpibtattach (ng_h4.ko is found in
 # /boot/modules), so required_modules is not used.
+#
+# At boot every wait below is bounded (rpibtfw, rpibtpower and rpibtattach
+# poll with timeouts), so a radio that does not answer fails the start and
+# boot goes on.
 
 # PROVIDE: rpibt
 # REQUIRE: FILESYSTEMS
@@ -79,6 +92,8 @@ load_rc_config $name
 : ${rpibt_node:="ubt8"}
 : ${rpibt_stack:="YES"}
 : ${rpibt_bindir:="/usr/local/sbin"}
+: ${rpibt_kenv:=""}
+: ${rpibt_modules:=""}
 
 pidfile="/var/run/rpibt.pid"
 
@@ -116,6 +131,24 @@ rpibt_flow_conf()
 	rpibt_rts_pin=""
 	rpibt_rts_tty="NO"
 	rpibt_power_flags="${flags}"
+}
+
+# rpibt_load_modules: the tunables of rpibt_kenv, then the modules of
+# rpibt_modules in order; the first failure names itself and fails.
+# Nothing is powered yet, so there is nothing to undo.
+rpibt_load_modules()
+{
+	local kv m
+
+	for kv in ${rpibt_kenv}; do
+		if ! kenv "${kv}" > /dev/null; then
+			warn "rpibt: kenv ${kv} failed"
+			return 1
+		fi
+	done
+	for m in ${rpibt_modules}; do
+		load_kld "${m}" || return 1
+	done
 }
 
 # rpibt_pin_guard: refuse a power pin that the firmware gave to another
@@ -295,6 +328,8 @@ rpibt_start()
 	fi
 	rpibt_flow_conf
 	! checkyesno rpibt_flow || stages="flow ${stages}"
+	# The modules first: the gpio(4) controller and the tty may be theirs.
+	rpibt_load_modules || return 1
 	# Checked before anything runs, so a refused pin is never touched.
 	rpibt_pin_guard || return 1
 	# The speed check needs no radio: it runs before the power cycle, and
