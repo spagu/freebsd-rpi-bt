@@ -134,7 +134,10 @@ rpibt_flow_conf()
 }
 
 # rpibt_load_modules: the tunables of rpibt_kenv, then the modules of
-# rpibt_modules in order; the first failure names itself and fails.
+# rpibt_modules in order; the first failure names itself and fails.  A
+# module is "loaded" by its file name (kldstat -n): load_kld asks for the
+# module name, which differs (rpigio.ko holds nexus/rpigio) and would try
+# to load it a second time.
 # Nothing is powered yet, so there is nothing to undo.
 rpibt_load_modules()
 {
@@ -147,7 +150,7 @@ rpibt_load_modules()
 		fi
 	done
 	for m in ${rpibt_modules}; do
-		load_kld "${m}" || return 1
+		kldstat -q -n "${m}" || load_kld "${m}" || return 1
 	done
 }
 
