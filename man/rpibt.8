@@ -258,7 +258,10 @@ For the Pi 5:
 .Dq hw.rpigio.write=1 hw.rpi5bt.pins=2 hw.rpi5bt.uart=2 .
 .It Va rpibt_modules
 Modules loaded at start, in order, before anything is powered.
-A module that is loaded already is left alone, one that fails to load
+A module whose file is loaded already (found by file name with
+.Xr kldstat 8
+.Fl n )
+is left alone, so a second start does not fail; one that fails to load
 fails the start, and stop unloads none.
 The default is empty.
 For the Pi 5:
@@ -358,8 +361,8 @@ and
 .Va rpibt_modules
 the Pi 5 needs no lines in
 .Pa /boot/loader.conf ;
-a start at boot that way has not been run on a board, the same lines
-loaded by hand have.
+a start at boot that way has run on a Pi 5; the script's own work takes
+about 7 seconds and finishes before the network comes up.
 .Pp
 Zero 2 W with the radio on the mini UART
 .Pa ( dts/rpibt-miniuart.dtso
@@ -426,7 +429,15 @@ at boot: the patch loads in 3272 to 3278 ms and
 reads the address and version through the node.
 On the Pi 3 B and Pi 4 it has run by hand and from
 .Va rpibt_enable
-at boot; on the Pi 5 it has run by hand and a start at boot is not run.
+at boot; on the Pi 5 it has run by hand and from
+.Va rpibt_enable
+at boot, with
+.Va rpibt_kenv
+and
+.Va rpibt_modules
+in place of
+.Pa /boot/loader.conf
+lines.
 The Pi 4's radio does not always answer the first HCI_Reset after a
 power-up; see
 .Xr rpibtprobe 8 .

@@ -124,9 +124,9 @@ no other bit.
 Unloading the module puts the old bits back.
 .El
 .Pp
-Not run on a board.
 The bit layout of the pull fields is derived from the register words
-measured on the Pi 5, not read in a vendor source.
+measured on the Pi 5, not read in a vendor source; on the board the word
+reads back as predicted, the radio answers and unload restores it.
 Without
 .Va hw.rpi5bt.pins
 2 the value 1 does nothing and
@@ -217,9 +217,9 @@ The function numbers of pins 24 to 27 come from the boot firmware's sources,
 not from a document for the SoC.
 After a load with
 .Va hw.rpi5bt.afe
-set to 1 the board hung once at stop and unload; see
-.Pa docs/pi5.md
-before using that value.
+set to 1 the board hung once at stop and unload and did not hang in four
+later attempts; the cause is not found.  On a board you cannot power cycle,
+leave it at 0.
 That bit 5 of the modem control register enables auto flow control on
 this UART is an assumption: no public document for the block says so,
 and the read-back shows only that the bit can be stored.
