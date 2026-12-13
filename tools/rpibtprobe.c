@@ -51,6 +51,12 @@
 #define DEFAULT_SPEED	115200
 #define ANSWER_MS	2000
 #define NAME_LEN	248
+/*
+ * HCI_Reset is sent twice at most: right after power-up the Pi 4's radio
+ * (CYW43455 on the mini UART) at times sends no answer to the first
+ * command and answers every later one (docs/testing.md, fw-test.sh).
+ */
+#define RESET_TRIES	2
 
 static void usage(void) __attribute__((noreturn));
 
@@ -115,18 +121,30 @@ parseWait(const char *s)
 	return (ms);
 }
 
-/* HCI_Reset, then waitMs (docs/chip.md 3). */
+/*
+ * HCI_Reset, again once if no answer came, then waitMs (docs/chip.md 3).
+ * The number of tries is printed as resetTries with -q.
+ */
 static int
 probeReset(struct btUart *u, unsigned waitMs)
 {
-	int err;
+	int err, tries = 0;
 
-	err = btUartCommand(u, BT_HCI_RESET, NULL, 0, NULL, 0, NULL,
-	    ANSWER_MS);
+	do {
+		tries++;
+		err = btUartCommand(u, BT_HCI_RESET, NULL, 0, NULL, 0, NULL,
+		    ANSWER_MS);
+	} while (err == BT_ERR_TIMEOUT && tries < RESET_TRIES);
+	if (quiet)
+		printf("resetTries=%d\n", tries);
 	if (err != BT_OK)
 		return (failStep(u, "HCI_Reset", "reset", err));
 	btSleepMs(waitMs);
-	printf(quiet ? "reset=ok\n" : "reset:      ok\n");
+	if (quiet)
+		printf("reset=ok\n");
+	else
+		printf("reset:      ok%s\n", tries > 1 ? ", answered on the "
+		    "second try" : "");
 	return (0);
 }
 
