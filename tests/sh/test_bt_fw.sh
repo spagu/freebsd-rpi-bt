@@ -32,7 +32,7 @@ expectIn "probe check" "$OUT" "check probe: 1 of 1 ok"
 expectIn "patch check" "$OUT" "check patch: 1 of 1 ok"
 expectIn "consistent check" "$OUT" "check consistent: 1 of 1 ok"
 expectIn "closing line" "$OUT" "fw-test: 3 of 3 checks ok"
-expectEq "summary" "summary: name=fw-test checksOk=3 checksTotal=3 probe=1/1 patch=1/1 consistent=1/1 lmpSubversionBefore=0x2209 lmpSubversionAfter=0x4106 patch=BCM43430A1.hcd address=b8:27:eb:xx:xx:xx timeMsMin=601 timeMsMax=601 timeMsAvg=601" "$(summaryLine)"
+expectEq "summary" "summary: name=fw-test checksOk=3 checksTotal=3 probe=1/1 patch=1/1 consistent=1/1 probeResetRetries=0 lmpSubversionBefore=0x2209 lmpSubversionAfter=0x4106 patch=BCM43430A1.hcd address=b8:27:eb:xx:xx:xx timeMsMin=601 timeMsMax=601 timeMsAvg=601" "$(summaryLine)"
 expectNotIn "no unmasked address" "$OUT" "12:34:56"
 
 reset
@@ -103,6 +103,14 @@ expectIn "cycle line shows the failure" "$OUT" "cycle 1: result=failed before="
 expectIn "no time keys" "$OUT" "timeMs=-"
 expectNotIn "no time summary" "$OUT" "timeMsMin"
 expectEq "power off after the failure" "$P off" "$(grep "^rpibtpower.* off" "$L" | head -n 1)"
+
+# The first Reset unanswered, the second answered: ok, and counted.
+reset
+printf 'resetTries=2\nreset=ok\nlmpSubversion=0x2209\npatch=BCM43430A1.hcd\n' > "$W/out.rpibtprobe.-q.2"
+run fw-test.sh -n 3
+expectStatus "a retried Reset passes" 0 "$rc"
+expectIn "probe check" "$OUT" "check probe: 3 of 3 ok"
+expectIn "retries counted" "$OUT" "probeResetRetries=1 "
 
 reset
 printf 'reset=failed\nversion=failed\n' > "$W/out.rpibtprobe"

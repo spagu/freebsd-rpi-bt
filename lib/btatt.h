@@ -32,9 +32,10 @@
 #include <stdint.h>
 
 /*
- * Attribute Protocol (ATT) PDUs of the client side used by rpibtatt(8):
- * Exchange MTU, Read By Type, Error Response, Handle Value Confirmation,
- * and the sorting of what a peer sends while a request is outstanding.
+ * Attribute Protocol (ATT) PDUs used by rpibtatt(8): the client side
+ * (Exchange MTU, Read By Type, Error Response, Handle Value Confirmation,
+ * the sorting of what a peer sends while a request is outstanding) and a
+ * minimal server that answers Exchange MTU and the Device Name read.
  * Bluetooth Core Specification Vol 3 Part F section 3.4 (section numbers
  * unverified, docs/low-energy.md mark [S]).  Pure code: no OS dependency.
  */
@@ -54,8 +55,14 @@
 #define BT_ATT_MULTI_NOTIFY	0x23
 #define BT_ATT_CMD_FLAG		0x40	/* bit 6: a command, never answered */
 
-/* The one error code this side sends: Request Not Supported. */
+/* Error codes this side sends. */
+#define BT_ATT_ERR_INVALID_HANDLE	0x01
+#define BT_ATT_ERR_INVALID_PDU		0x04
 #define BT_ATT_ERR_NOT_SUPPORTED	0x06
+#define BT_ATT_ERR_NOT_FOUND		0x0a
+
+#define BT_ATT_NAME_HANDLE	0x0003	/* the server's Device Name value */
+#define BT_ATT_RBT_VALUE_MAX	253	/* one Read By Type entry: 255 - 2 */
 
 /* What a received PDU means for a client waiting for one answer. */
 enum btAttKind {
@@ -82,6 +89,21 @@ struct btAttReadByType {
 	size_t		entries;	/* entries in the attribute data list */
 };
 
+/*
+ * State of the minimal server: one attribute, the Device Name, at
+ * BT_ATT_NAME_HANDLE.  The caller sets name, nameLen, rxMtu and attMtu
+ * (BT_ATT_MTU_MIN); btAttServe updates the rest.
+ */
+struct btAttServer {
+	const uint8_t	*name;		/* Device Name value, not NUL-ended */
+	size_t		nameLen;	/* octets of name */
+	uint16_t	rxMtu;		/* the server's receive MTU */
+	uint16_t	clientMtu;	/* from the last Exchange MTU, 0 none */
+	uint16_t	attMtu;		/* ATT_MTU in use */
+	unsigned	requests;	/* requests answered */
+	unsigned	nameReads;	/* Read By Type requests answered */
+};
+
 /* Exchange MTU Request with the client's receive MTU; length or 0. */
 size_t btAttMtuRequest(uint8_t *out, size_t outSize, uint16_t mtu);
 
@@ -92,6 +114,19 @@ size_t btAttReadByTypeRequest(uint8_t *out, size_t outSize, uint16_t start,
 /* Error Response to a request of the peer; length or 0. */
 size_t btAttErrorResponse(uint8_t *out, size_t outSize, uint8_t reqOpcode,
     uint16_t handle, uint8_t code);
+
+/* Exchange MTU Response with the server's receive MTU; length or 0. */
+size_t btAttMtuResponse(uint8_t *out, size_t outSize, uint16_t mtu);
+
+/*
+ * The server's answer to one PDU of the client: an Exchange MTU Response,
+ * a Read By Type Response with the Device Name (value cut to ATT_MTU - 4,
+ * to 253 octets and to outSize) or an Error Response; length or 0 for a
+ * PDU that gets no answer (command, notification, indication, response)
+ * or an answer that does not fit outSize.
+ */
+size_t btAttServe(struct btAttServer *s, const uint8_t *pdu, size_t len,
+    uint8_t *out, size_t outSize);
 
 /* Handle Value Confirmation; length or 0. */
 size_t btAttConfirmation(uint8_t *out, size_t outSize);

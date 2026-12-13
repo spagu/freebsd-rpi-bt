@@ -474,7 +474,7 @@ testProbe(void)
 	runTool(rpibtprobeMain, "-d %s -q", ttyLink);
 	CHECK_EQ(r.status, 0);
 	allKeyValue(r.out);
-	CHECK(has(r.out, "reset=ok\n"));
+	CHECK(has(r.out, "resetTries=1\nreset=ok\n"));
 	CHECK(has(r.out, "hciVersion="));
 	CHECK(has(r.out, "hciRevision=0x"));
 	CHECK(has(r.out, "lmpVersion="));
@@ -507,6 +507,31 @@ testProbe(void)
 	CHECK(has(r.out, "reset=failed\n"));
 	CHECK(has(r.out, "hciVersion="));
 	CHECK(has(r.err, "HCI_Reset: controller status 0x01"));
+	CHECK(has(r.out, "resetTries=1\n"));
+	radioDown();
+
+	/* No answer to the first Reset: sent again, answered. */
+	st = rule(BT_HCI_RESET, 1);
+	st.silent = 1;
+	radioUp(&st, NULL);
+	runTool(rpibtprobeMain, "-d %s -q", ttyLink);
+	CHECK_EQ(r.status, 0);
+	CHECK(has(r.out, "resetTries=2\nreset=ok\n"));
+	radioDown();
+	radioUp(&st, NULL);
+	runTool(rpibtprobeMain, "-d %s", ttyLink);
+	CHECK_EQ(r.status, 0);
+	CHECK(has(r.out, "reset:      ok, answered on the second try\n"));
+	radioDown();
+
+	/* No answer to either: failed after two tries. */
+	st = rule(BT_HCI_RESET, 0);
+	st.silent = 1;
+	radioUp(&st, NULL);
+	runTool(rpibtprobeMain, "-d %s -q", ttyLink);
+	CHECK_EQ(r.status, EX_UNAVAILABLE);
+	CHECK(has(r.out, "resetTries=2\nreset=failed\n"));
+	CHECK(has(r.out, "hciVersion="));
 	radioDown();
 
 	st = rule(BT_HCI_READ_LOCAL_VERSION, 1);

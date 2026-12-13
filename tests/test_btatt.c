@@ -187,6 +187,115 @@ testMtuAndNames(void)
 	CHECK_STR(btAttErrorText(0xff), "Profile Error");
 }
 
+/* The responder: Exchange MTU, the name read, refusals, silence. */
+static void
+testServe(void)
+{
+	static const uint8_t mtuReq[] = { 0x02, 0xf7, 0x00 };
+	static const uint8_t mtuBad[] = { 0x02, 0xf7 };
+	static const uint8_t rbtName[] = { 0x08, 0x01, 0x00, 0xff, 0xff,
+	    0x00, 0x2a };
+	static const uint8_t rbtOther[] = { 0x08, 0x01, 0x00, 0xff, 0xff,
+	    0x03, 0x28 };
+	static const uint8_t rbtAbove[] = { 0x08, 0x04, 0x00, 0xff, 0xff,
+	    0x00, 0x2a };
+	static const uint8_t rbtZero[] = { 0x08, 0x00, 0x00, 0xff, 0xff,
+	    0x00, 0x2a };
+	static const uint8_t rbtBackwards[] = { 0x08, 0x05, 0x00, 0x02, 0x00,
+	    0x00, 0x2a };
+	static const uint8_t rbtShort[] = { 0x08, 0x01, 0x00 };
+	uint8_t rbt128[21] = { 0x08, 0x01, 0x00, 0xff, 0xff };
+	static const uint8_t findInfo[] = { 0x04, 0x01, 0x00, 0xff, 0xff };
+	static const uint8_t quiet[] = { 0x52, 0x1b, 0x1d, 0x23, 0x01, 0x03,
+	    0x1e };
+	static const uint8_t mtuRsp[] = { 0x03, 0x00, 0x02 };
+	static const uint8_t nameRsp[] = { 0x09, 0x07, 0x03, 0x00, 'r', 'p',
+	    'i', 'b', 't' };
+	uint8_t name[300], b[600];
+	struct btAttServer s;
+	size_t i, n;
+
+	memset(&s, 0, sizeof(s));
+	s.name = (const uint8_t *)"rpibt";
+	s.nameLen = 5;
+	s.rxMtu = 512;
+	s.attMtu = BT_ATT_MTU_MIN;
+	CHECK_EQ(btAttServe(&s, mtuReq, sizeof(mtuReq), b, sizeof(b)), 3);
+	CHECK_MEM(b, mtuRsp, sizeof(mtuRsp));
+	CHECK_EQ(s.attMtu, 247);
+	CHECK_EQ(s.clientMtu, 247);
+	CHECK_EQ(btAttServe(&s, rbtName, sizeof(rbtName), b, sizeof(b)), 9);
+	CHECK_MEM(b, nameRsp, sizeof(nameRsp));
+	CHECK_EQ(s.nameReads, 1);
+	CHECK_EQ(s.requests, 2);
+
+	/* The value is cut to ATT_MTU - 4, to 253 and to the buffer. */
+	memset(name, 'x', sizeof(name));
+	s.name = name;
+	s.nameLen = sizeof(name);
+	s.attMtu = BT_ATT_MTU_MIN;
+	CHECK_EQ(btAttServe(&s, rbtName, sizeof(rbtName), b, sizeof(b)), 23);
+	CHECK_EQ(b[1], 21);
+	s.attMtu = 512;
+	CHECK_EQ(btAttServe(&s, rbtName, sizeof(rbtName), b, sizeof(b)), 257);
+	CHECK_EQ(b[1], 255);
+	CHECK_EQ(btAttServe(&s, rbtName, sizeof(rbtName), b, 30), 30);
+	CHECK_EQ(b[1], 28);
+	CHECK_EQ(btAttServe(&s, rbtName, sizeof(rbtName), b, 3), 0);
+
+	/* Error Responses: wrong type, range, malformed, unknown request. */
+	CHECK_EQ(btAttServe(&s, rbtOther, sizeof(rbtOther), b, sizeof(b)), 5);
+	CHECK_EQ(b[0], BT_ATT_ERROR_RSP);
+	CHECK_EQ(b[1], BT_ATT_READ_BY_TYPE_REQ);
+	CHECK_EQ(b[2], 0x01);
+	CHECK_EQ(b[4], BT_ATT_ERR_NOT_FOUND);
+	CHECK_EQ(btAttServe(&s, rbtAbove, sizeof(rbtAbove), b, sizeof(b)), 5);
+	CHECK_EQ(b[2], 0x04);
+	CHECK_EQ(b[4], BT_ATT_ERR_NOT_FOUND);
+	CHECK_EQ(btAttServe(&s, rbtZero, sizeof(rbtZero), b, sizeof(b)), 5);
+	CHECK_EQ(b[4], BT_ATT_ERR_INVALID_HANDLE);
+	CHECK_EQ(btAttServe(&s, rbtBackwards, sizeof(rbtBackwards), b,
+	    sizeof(b)), 5);
+	CHECK_EQ(b[2], 0x05);
+	CHECK_EQ(b[4], BT_ATT_ERR_INVALID_HANDLE);
+	CHECK_EQ(btAttServe(&s, rbtShort, sizeof(rbtShort), b, sizeof(b)), 5);
+	CHECK_EQ(b[4], BT_ATT_ERR_INVALID_PDU);
+	CHECK_EQ(btAttServe(&s, rbt128, sizeof(rbt128), b, sizeof(b)), 5);
+	CHECK_EQ(b[4], BT_ATT_ERR_NOT_FOUND);
+	CHECK_EQ(btAttServe(&s, mtuBad, sizeof(mtuBad), b, sizeof(b)), 5);
+	CHECK_EQ(b[1], BT_ATT_MTU_REQ);
+	CHECK_EQ(b[4], BT_ATT_ERR_INVALID_PDU);
+	CHECK_EQ(btAttServe(&s, findInfo, sizeof(findInfo), b, sizeof(b)), 5);
+	CHECK_EQ(b[1], 0x04);
+	CHECK_EQ(b[4], BT_ATT_ERR_NOT_SUPPORTED);
+	CHECK_EQ(s.nameReads, 4);
+	CHECK_EQ(s.requests, 13);
+
+	/* Commands, notifications, indications, responses: no reply. */
+	for (i = 0; i < sizeof(quiet); i++)
+		CHECK_EQ(btAttServe(&s, &quiet[i], 1, b, sizeof(b)), 0);
+	CHECK_EQ(s.requests, 13);
+	CHECK_EQ(btAttServe(&s, mtuReq, 0, b, sizeof(b)), 0);
+	CHECK_EQ(btAttServe(&s, NULL, 3, b, sizeof(b)), 0);
+	CHECK_EQ(btAttServe(NULL, mtuReq, 3, b, sizeof(b)), 0);
+	CHECK_EQ(btAttServe(&s, mtuReq, 3, NULL, sizeof(b)), 0);
+	n = btAttServe(&s, mtuReq, 3, b, 2);
+	CHECK_EQ(n, 0);
+
+	/* A client MTU below the minimum still gives 23. */
+	{
+		static const uint8_t tiny[] = { 0x02, 0x05, 0x00 };
+
+		CHECK_EQ(btAttServe(&s, tiny, sizeof(tiny), b, sizeof(b)), 3);
+		CHECK_EQ(s.attMtu, BT_ATT_MTU_MIN);
+	}
+	CHECK_EQ(btAttMtuResponse(b, sizeof(b), 0x0102), 3);
+	CHECK_EQ(b[0], BT_ATT_MTU_RSP);
+	CHECK_EQ(b[1], 0x02);
+	CHECK_EQ(btAttMtuResponse(b, 2, 23), 0);
+	CHECK_EQ(btAttMtuResponse(NULL, 3, 23), 0);
+}
+
 int
 main(void)
 {
@@ -196,5 +305,6 @@ main(void)
 	testReadByType();
 	testClassify();
 	testMtuAndNames();
+	testServe();
 	return (testDone("test_btatt"));
 }

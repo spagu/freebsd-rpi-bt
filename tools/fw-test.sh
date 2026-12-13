@@ -92,6 +92,7 @@ btInit || btRefuse "no work directory"
 btOnExit power\ off
 
 probeOk=0
+probeRetries=0
 patchOk=0
 same=0
 firstLine=
@@ -104,6 +105,8 @@ while [ "$n" -le "$cycles" ]; do
 	power cycle > /dev/null 2>&1
 	probe=$("$bindir/rpibtprobe" -q -d "$tty" -s "$speed" 2> /dev/null)
 	[ "$(btKv reset "$probe")" != ok ] || probeOk=$((probeOk + 1))
+	# rpibtprobe sends Reset again when the first gets no answer.
+	[ "$(btKv resetTries "$probe")" != 2 ] || probeRetries=$((probeRetries + 1))
 	# The arguments are one per line; values have no blanks.
 	set -- $(fwArgs)
 	fw=$("$bindir/rpibtfw" -q -d "$tty" -s "$speed" -S auto "$@" 2> /dev/null)
@@ -130,6 +133,7 @@ done
 btCheck probe "$probeOk" "$cycles"
 btCheck patch "$patchOk" "$cycles" "rpibtfw -q printed no result=ok"
 btCheck consistent "$same" "$cycles" "version, patch file, address or records differ between cycles"
+btKey probeResetRetries "$probeRetries"
 btKey lmpSubversionBefore "$(printf '%s\n' "$firstLine" | sed -n 's/.* before=\([^ ]*\).*/\1/p')"
 btKey lmpSubversionAfter "$(printf '%s\n' "$firstLine" | sed -n 's/.* after=\([^ ]*\).*/\1/p')"
 btKey patch "$(printf '%s\n' "$firstLine" | sed -n 's/.* patch=\([^ ]*\).*/\1/p')"

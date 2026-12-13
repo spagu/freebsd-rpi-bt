@@ -417,6 +417,82 @@ testFailures(void)
 	CHECK_STR(r.out, "connect=failed\n");
 }
 
+/* -R: the server side on an existing link. */
+static void
+testServer(void)
+{
+
+	peerReset();
+	PDU(0x02, 0xf7, 0x00);				/* Exchange MTU */
+	PDU(0x52, 0x03, 0x00, 0x01);			/* write command */
+	PDU(0x08, 0x01, 0x00, 0xff, 0xff, 0x00, 0x2a);	/* the name */
+	PDU(0x04, 0x01, 0x00, 0xff, 0xff);		/* Find Information */
+	peerAdd(RX_EOF, -1);
+	run(ADDR " -R -m 100 -N board");
+	CHECK_EQ(r.status, 0);
+	CHECK_STR(r.err, "");
+	CHECK_STR(stubLogText(),
+	    "socket 1 1 135\n"
+	    "connect len 14/14 family 1 psm 0 cid 4 type 1\n"
+	    "addr ccbbaaeb27b8\n"
+	    "send 036400\n"
+	    "send 09070300626f617264\n"
+	    "send 0104000006\n");
+	OUT("peer:       b8:27:eb:aa:bb:cc public, answering as server\n"
+	    "channel:    ATT (CID 4) open\n"
+	    "served:     3 requests, 1 name reads, client MTU 247, in use 100;"
+	    " closed\n");
+
+	/* Default name and MTU, quiet keys, the end by silence. */
+	peerReset();
+	PDU(0x08, 0x01, 0x00, 0xff, 0xff, 0x00, 0x2a);
+	run(ADDR " -R -q -w 2 -t random");
+	CHECK_EQ(r.status, 0);
+	CHECK(strstr(stubLogText(), "send 090703007270696274\n") != NULL);
+	CHECK(strstr(stubLogText(), "poll timeout 2000\n") != NULL);
+	OUT("connect=ok\nend=idle\nrequests=1\nnameReads=1\nclientMtu=0\n"
+	    "attMtu=23\notherPdus=0\n");
+
+	/* Nothing answered: EX_UNAVAILABLE. A recv error ends it too. */
+	peerReset();
+	PDU(0x1b, 0x03, 0x00, 0x01);
+	peerAdd(RX_ERR, -1);
+	run(ADDR " -R");
+	CHECK_EQ(r.status, EX_UNAVAILABLE);
+	CHECK(strstr(r.err, "recv") != NULL);
+	CHECK(strstr(r.out, "served:     0 requests, 0 name reads, client "
+	    "MTU 0, in use 23; error\n") != NULL);
+	peerReset();
+	peerAdd(RX_ERR, -1);
+	run(ADDR " -R -q");
+	CHECK_EQ(r.status, EX_UNAVAILABLE);
+	CHECK_STR(r.err, "");
+	CHECK(strstr(r.out, "end=error\n") != NULL);
+
+	/* poll and send failures. */
+	peerReset();
+	peer.failPoll = 1;
+	run(ADDR " -R -q");
+	CHECK_EQ(r.status, EX_UNAVAILABLE);
+	CHECK(strstr(r.err, "poll") != NULL);
+	peerReset();
+	peer.failSendAt = 1;
+	PDU(0x02, 0x17, 0x00);
+	run(ADDR " -R -q");
+	CHECK_EQ(r.status, EX_IOERR);
+	CHECK(strstr(r.err, "send") != NULL);
+	CHECK(strstr(r.out, "end=error\n") != NULL);
+
+	/* The client waits -d ms before its first request. */
+	peerReset();
+	PDU(0x03, 0x17, 0x00);
+	run(ADDR " -d 1 -q");
+	CHECK_EQ(r.status, 0);
+	CHECK(strstr(r.out, "attMtu=23\n") != NULL);
+	run(ADDR " -d 60001");
+	failsWith(EX_USAGE, "-d: not a number in 0..60000: 60001");
+}
+
 /* Command line errors: EX_USAGE before any socket. */
 static void
 testUsage(void)
@@ -465,6 +541,7 @@ main(void)
 	testPeerTraffic();
 	testMalformed();
 	testFailures();
+	testServer();
 	testUsage();
 	return (testDone("rpibtatt"));
 }
