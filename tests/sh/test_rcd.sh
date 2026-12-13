@@ -5,8 +5,8 @@
 #
 # rc.d/rpibt under a fake rc.subr.  The script is copied and its one
 # ". /etc/rc.subr" line points at the fake (rc.d/rpibt itself is not
-# changed).  rpibtpower, rpibtfw, rpibtattach, service, ngctl, sysctl and
-# stty are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
+# changed).  rpibtpower, rpibtfw, rpibtattach, service, ngctl, sysctl, stty
+# and kenv are stubs that log their arguments; a file fail.<cmd>[.<arg>] in the
 # work directory makes a stub fail.  Everything goes into one ordered log,
 # except "sysctl -n OID": it prints the file oid.OID, fails without one,
 # and is logged to $WORK/reads.
@@ -21,7 +21,7 @@ FW=/usr/local/share/rpibt/firmware
 
 toolbox "$BIN" sed cat rm
 [ -z "${SHCOVER_DIR:-}" ] || toolbox "$BIN" bash
-for c in rpibtpower rpibtfw rpibtattach service ngctl sysctl stty; do
+for c in rpibtpower rpibtfw rpibtattach service ngctl sysctl stty kenv; do
 	cat > "$BIN/$c" <<STUB
 #!/bin/sh
 if [ "$c \$1" = "sysctl -n" ]; then
@@ -48,6 +48,7 @@ warn() { echo "warn: \$*" >> "$LOG"; }
 info() { echo "info: \$*" >> "$LOG"; }
 check_pidfile() { [ ! -e "$WORK/running" ] || echo 4242; }
 wait_for_pids() { echo "wait_for_pids \$*" >> "$LOG"; }
+load_kld() { echo "load_kld \$*" >> "$LOG"; [ ! -e "$WORK/fail.load_kld.\$1" ]; }
 kill() { echo "kill \$*" >> "$LOG"; rm -f "$WORK/running"; }
 run_rc_command() {
 	case \$1 in
@@ -150,6 +151,34 @@ reset; conf rpibt_tty=/dev/cuau1 rpibt_gpio_device=/dev/gpioc0 rpibt_power_pin=2
 runRc start
 expectIn "RTS pin wins over the tty" "$LOG" "rpibtpower -f /dev/gpioc0 -p 29 -R /dev/gpioc0 -r 7 cycle"
 expectNotIn "RTS pin wins over the tty: no -t" "$LOG" " -t "
+
+# Pi 5 at boot without loader.conf: the tunables, then the modules, in
+# order, before the pin guard and the power cycle; stop leaves them loaded.
+P5MODS="rpibt_kenv=\"hw.rpigio.write=1 hw.rpi5bt.uart=2\" rpibt_modules=\"rpigio rpi5bt\""
+reset; conf rpibt_tty=/dev/cuau1 rpibt_power_pin=29 rpibt_rts_tty=YES "$P5MODS"
+runRc start
+expectStatus "start, Pi 5 modules" 0 "$rc"
+expectEq "start, Pi 5 modules: kenv and load_kld first" "$(lines \
+    "kenv hw.rpigio.write=1" "kenv hw.rpi5bt.uart=2" "load_kld rpigio" "load_kld rpi5bt" \
+    "rpibtpower -f /dev/gpioc0 -p 29 -t /dev/cuau1 -L cycle")" "$(head -n 5 "$LOG")"
+reset; conf "$P5MODS"
+runRc stop
+expectNotIn "stop, Pi 5 modules: none loaded or unloaded" "$LOG" "kld"
+reset; : > "$WORK/fail.kenv"; conf "$P5MODS"
+runRc start
+expectStatus "kenv fails" 1 "$rc"
+expectEq "kenv fails: named, nothing loaded or powered" "$(lines \
+    "kenv hw.rpigio.write=1" "warn: rpibt: kenv hw.rpigio.write=1 failed")" "$(cat "$LOG")"
+reset; : > "$WORK/fail.load_kld.rpi5bt"; conf "$P5MODS"
+runRc start
+expectStatus "module load fails" 1 "$rc"
+expectEq "module load fails: stops there, nothing powered" "$(lines \
+    "kenv hw.rpigio.write=1" "kenv hw.rpi5bt.uart=2" "load_kld rpigio" "load_kld rpi5bt")" \
+    "$(cat "$LOG")"
+reset; conf "rpibt_modules=rpi5bt"
+runRc start
+expectStatus "modules without kenv" 0 "$rc"
+expectNotIn "modules without kenv: no kenv" "$LOG" "kenv"
 
 reset; conf rpibt_rts_gpio_device=/dev/gpioc2 rpibt_rts_pin=7 rpibt_firmware_dir=/d
 runRc start
