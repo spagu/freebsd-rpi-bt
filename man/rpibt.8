@@ -81,6 +81,9 @@ left powered,
 is printed and
 .Cm stop
 returns 1; a start fails in its power stage without a power cycle.
+The warning also appears, harmlessly, when nothing was started and
+.Xr rpibtaux 4
+is not loaded yet, for instance at the first shutdown after the install.
 .Cm status
 prints the process id of
 .Xr rpibtattach 8
@@ -375,7 +378,8 @@ The radio answers on the mini UART only with RTS held low, hence
 .Va rpibt_rts_pin .
 With the patched mini UART driver, replace that line with
 .Dl rpibt_flow=\(dqYES\(dq
-and the UART drives RTS and obeys CTS (not run yet).
+and the UART drives RTS and obeys CTS
+(run on the Pi 3 B, and on the Zero 2 W with the module loaded at run time).
 The route also needs two lines in
 .Pa /boot/loader.conf :
 .Bd -literal -offset indent
@@ -415,20 +419,14 @@ is changed as described in
 .Pa docs/hardware.md .
 The script has run, and the whole chain with it, against a simulated radio.
 On a Zero 2 W with the radio on the mini UART it has also run against the real
-radio, by hand: six
-.Cm onestart
-and
-.Cm onestop
-cycles, the patch loaded in 3272 to 3278 ms, and
+radio, by hand and from
+.Va rpibt_enable
+at boot: the patch loads in 3272 to 3278 ms and
 .Xr hccontrol 8
-reading the address and version through the node.
-It has not run from
+reads the address and version through the node.
+On the Pi 3 B and Pi 4 it has run by hand and from
 .Va rpibt_enable
-at boot.
-On the Pi 3 B, Pi 4 and Pi 5 it has run by hand and, on the Pi 3 B and
-Pi 4, from
-.Va rpibt_enable
-at boot; on the Pi 5 a start at boot is not run.
+at boot; on the Pi 5 it has run by hand and a start at boot is not run.
 The Pi 4's radio does not always answer the first HCI_Reset after a
 power-up; see
 .Xr rpibtprobe 8 .

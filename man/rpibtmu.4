@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 4, 2026
+.Dd December 13, 2026
 .Dt RPIBTMU 4
 .Os
 .Sh NAME
@@ -103,9 +103,12 @@ worked.
 While the tty is open without
 .Dv CRTSCTS ,
 RTS is held asserted; while it is closed, RTS is released (high).
-The lines reach the radio only with pins 30 and 31 in alt5, as
+The lines reach the radio only with pins 30 and 31 in alt5.
 .Pa dts/rpibt-miniuart.dtso
-sets them.
+sets pin 30; pin 31 may still be an output after boot (the Zero 2 W's is),
+and
+.Ql sysctl dev.gpio.0.pin.31.function=alt5
+muxes it.
 .Sh FILES
 .Bl -tag -width "driver/rpibtmu/rpibtmu.ko" -compact
 .It Pa driver/rpibtmu/rpibtmu.ko
@@ -136,13 +139,12 @@ Set it to
 .Dq NO
 for the session.
 .Pp
-Built on a Raspberry Pi Zero 2 W with
-.Fx 15.1-RELEASE-p7
-GENERIC and
-run there with the radio on the mini UART: patch load, stack cycles and
+Built and run on a Raspberry Pi Zero 2 W and a Pi 3 B with
+.Fx 15.1
+GENERIC and the radio on the mini UART: patch load, stack cycles and
 .Xr l2ping 8
-to a phone, 20 of 20.
-Parts 3 and 4 of the patch (transmitter idle on an empty FIFO, flow
-control) are type-checked against the 15.1 headers only and have not run
-on a board.
+to a phone, 20 of 20 on the Pi 3 B.
+On the Zero 2 W, with flow control enabled at run time, the patch loads and
+the stack test passes with no receive overruns; a data link under flow
+control and a start at boot with it have not run there.
 Not run on a Pi 4.

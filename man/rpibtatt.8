@@ -206,8 +206,12 @@ Bluetooth Core Specification, Volume 3, Part F (Attribute Protocol) and
 Part C (Generic Access Profile, Device Name characteristic).
 .Sh BUGS
 Builds on FreeBSD 15.1 and is host-tested against a scripted peer; not run
-against a Low Energy device, and
+as a client against a Low Energy device.
+Between a Pi 4 and a Zero 2 W the stack's own connection does not come up,
+so ATT has not run; on one link the other side made late,
 .Fl R
-not run on a board.
+opened the ATT channel and no request arrived.
+See
+.Pa docs/low-energy.md .
 There is no attribute server, no pairing and no encryption: a device that
 requires an encrypted link for its name answers with an Error Response.

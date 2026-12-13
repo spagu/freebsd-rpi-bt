@@ -24,9 +24,9 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 
 ## State
 
-**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, an inquiry finds devices nearby, and `l2ping` and SDP reach a phone, also across stop and start of the stack, a pairing with the phone holds across reconnects, and `rfcomm_sppd` carries 1 MB to and from the phone in each direction alone. On the Pi 3 B and Pi 4, also on the mini UART, the patch loads, `service rpibt` starts the stack at boot, and `l2ping` and SDP reach a phone without pairing; on the Pi 3 B a pairing with the phone holds across reconnects ([docs/testing.md](docs/testing.md) sections 2n, 2m). RTS/CTS flow control on the mini UART (`rpibt_flow`) runs on the Pi 3 B with the `rpibtmu` module. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
+**Works** on the Pi Zero 2 W with the radio on the mini UART: the patch loads into the real radio, `service rpibt` starts the stack at boot and stops it, `hccontrol` reads the address and version, an inquiry finds devices nearby, and `l2ping` and SDP reach a phone, also across stop and start of the stack, a pairing with the phone holds across reconnects, and `rfcomm_sppd` carries 1 MB to and from the phone in each direction alone. On the Pi 3 B and Pi 4, also on the mini UART, the patch loads, `service rpibt` starts the stack at boot, and `l2ping` and SDP reach a phone without pairing; a pairing holds across reconnects on the Pi 3 B with a phone and on the Pi 4 with a Zero 2 W ([docs/testing.md](docs/testing.md) sections 2n, 2p). RTS/CTS flow control on the mini UART (`rpibt_flow`) runs on the Pi 3 B and, enabled at run time, on the Zero 2 W, with the `rpibtmu` module. The kernel path also runs against a simulated radio, and the host tests cover every source line. Details: [docs/testing.md](docs/testing.md).
 
-**On the Pi 5** the radio runs at 115200 and 3000000: data link, pairing with a PIN, reconnects on the stored key, inquiry and SDP work against a Pi 3 B ([docs/pi5.md](docs/pi5.md)). **Known limits:** after `hw.rpi5bt.afe=1` the Pi 5 hung once at stop and unload, so leave it at 0 on a board you cannot power cycle ([docs/pi5.md](docs/pi5.md) section 4); the serial link both ways at once (FreeBSD's RFCOMM socket drops frames, [docs/testing.md](docs/testing.md) section 2l); `rfcomm_sppd` as a server (needs a FreeBSD kernel fix, [docs/freebsd-bug-rfcomm-listener.md](docs/freebsd-bug-rfcomm-listener.md)); on the Pi 4 the first HCI_Reset after a power-up is sometimes unanswered, which `rpibtprobe` retries ([docs/chip.md](docs/chip.md) section 3). **Low Energy:** scanning works through `hccontrol` (`le_scan` itself hangs on arm64); connections and ATT are not run, `rpibtatt -R` serves ATT on the peripheral for a board-to-board test ([docs/low-energy.md](docs/low-energy.md)). **Wi-Fi next to Bluetooth** on the Pi 4: throughput stays at 96 percent while an inquiry runs, ping latency rises ([docs/coexistence.md](docs/coexistence.md)). **Not tested on a board:** pairing on the Pi 4, a start at boot on the Pi 5 (`rpibt_kenv` and `rpibt_modules` load its modules without `loader.conf`), `hw.rpi5bt.pull`, and Wi-Fi next to a Bluetooth data link. The userland tools, `ng_h4` and `rpibtaux` also build and pass the host tests on a Pi 2 (armv7); that board has no radio. The full list: [docs/testing.md](docs/testing.md) section 3.
+**On the Pi 5** the radio runs at 115200 and 3000000: data link, pairing with a PIN, reconnects on the stored key, inquiry and SDP work against a Pi 3 B ([docs/pi5.md](docs/pi5.md)). **Known limits:** after `hw.rpi5bt.afe=1` the Pi 5 hung once at stop and unload, so leave it at 0 on a board you cannot power cycle ([docs/pi5.md](docs/pi5.md) section 4); the serial link both ways at once (FreeBSD's RFCOMM socket drops frames, [docs/testing.md](docs/testing.md) section 2l); `rfcomm_sppd` as a server (needs a FreeBSD kernel fix, [docs/freebsd-bug-rfcomm-listener.md](docs/freebsd-bug-rfcomm-listener.md)); on the Pi 4 the first HCI_Reset after a power-up is sometimes unanswered, which `rpibtprobe` retries ([docs/chip.md](docs/chip.md) section 3). **Low Energy:** scanning works through `hccontrol` (`le_scan` itself hangs on arm64); a connection between two FreeBSD boards does not come up, so ATT is not run ([docs/low-energy.md](docs/low-energy.md) section 9). **Wi-Fi next to Bluetooth** on the Pi 4: throughput stays at 96 percent while an inquiry runs, ping latency rises ([docs/coexistence.md](docs/coexistence.md)). **Not tested on a board:** a start at boot on the Pi 5 (`rpibt_kenv` and `rpibt_modules` load its modules without `loader.conf`), `hw.rpi5bt.pull`, and Wi-Fi next to a Bluetooth data link. The userland tools, `ng_h4` and `rpibtaux` also build and pass the host tests on a Pi 2 (armv7); that board has no radio. The full list: [docs/testing.md](docs/testing.md) section 3.
 
 ## Boards
 
@@ -34,14 +34,14 @@ tty  <->  ng_tty(4)  <->  ng_h4 (new)  <->  ng_hci(4)  <->  ng_l2cap(4), sockets
 | --- | --- | --- | --- |
 | Pi Zero 2 W | 43430 family | yes | runs on the mini UART route (overlay, `core_freq=250`, `rpibtaux` loaded from `loader.conf`), starts at boot: [docs/testing.md](docs/testing.md) section 2e |
 | Pi 3 Model B | 43430 family | yes | runs on the mini UART route as on the Zero 2 W, power line on the firmware expander, starts at boot, data link to a phone without pairing: [docs/testing.md](docs/testing.md) section 2n |
-| Pi 4 Model B | CYW43455 | yes | runs on the mini UART route (overlay, `core_freq=250` and `core_freq_min=250`, `rpibtaux` loaded from `loader.conf`, `rpibtpower -L`), starts at boot: [docs/testing.md](docs/testing.md) section 2m |
+| Pi 4 Model B | CYW43455 | yes | runs on the mini UART route (overlay, `core_freq=250` and `core_freq_min=250`, `rpibtaux` loaded from `loader.conf`, `rpibtpower -L`), starts at boot, data link and pairing: [docs/testing.md](docs/testing.md) sections 2m, 2p |
 | Pi 5 Model B | CYW43455 | yes | runs at 115200 and 3000000 with `rpi5bt.ko` (`hw.rpi5bt.pins=2`), `rpigio` of spagu/freebsd-rpi-soc for BT_ON and `rpibt_rts_tty="YES"`: start and stop, inquiry, data link, pairing, SDP, Low Energy scan; started by hand, not at boot ([docs/pi5.md](docs/pi5.md)) |
 
 The Wi-Fi radio of the same chips is driven by `cywfm`, a separate module in a separate repository.
 
 ## Quick start
 
-On a FreeBSD 15.1 arm64 board with `/usr/src/sys`:
+On a FreeBSD 15.1 arm64 board with `/usr/src/sys`. On a pkgbase image the base Bluetooth tools (`hccontrol`, `l2ping`, `sdpd`, `hcsecd`, `libbluetooth`) are not installed: enable the `FreeBSD-base` repository and `pkg install FreeBSD-bluetooth FreeBSD-bluetooth-lib FreeBSD-bluetooth-dev` first.
 
 ```sh
 make                      # help
@@ -49,7 +49,13 @@ make module tools         # ng_h4.ko and the four programs
 make install              # as root: module, programs, rc script, patch files, man pages
 ```
 
-The radio's UART must first be freed from the console: [docs/hardware.md](docs/hardware.md) section 5. For the Zero 2 W, Pi 3 B and Pi 4 the route that ran is the mini UART: `dtoverlay=rpibt-miniuart` and `core_freq=250` in `config.txt`, built from [dts/rpibt-miniuart.dtso](dts/rpibt-miniuart.dtso), then `/etc/rc.conf`:
+The radio's UART must first be freed from the console: [docs/hardware.md](docs/hardware.md) section 5. For the Zero 2 W, Pi 3 B and Pi 4 the route that ran is the mini UART: `dtoverlay=rpibt-miniuart` and `core_freq=250` in `config.txt`, built from [dts/rpibt-miniuart.dtso](dts/rpibt-miniuart.dtso) with `dtc` (in base):
+
+```sh
+dtc -@ -I dts -O dtb -o <boot partition>/overlays/rpibt-miniuart.dtbo dts/rpibt-miniuart.dtso
+```
+
+The boot partition (the FAT partition with `config.txt`) is mounted at `/boot/msdos` or `/boot/efi`; `mount` shows which. Then `/etc/rc.conf`:
 
 ```sh
 rpibt_enable="YES"
