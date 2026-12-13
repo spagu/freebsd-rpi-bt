@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 3, 2026
+.Dd December 13, 2026
 .Dt RPI5BT 4
 .Os
 .Sh NAME
@@ -111,6 +111,27 @@ Unloading the module puts the old bits back.
 .Pp
 The firmware leaves pins 24 to 27 as plain GPIO, so without value 2 nothing
 the UART sends reaches the radio and nothing it sends reaches the UART.
+.It Va hw.rpi5bt.pull
+.Bl -tag -width 2n -compact
+.It 0
+the pull of the radio's inputs stays as the firmware left it (pull-down).
+.It 1
+with
+.Va hw.rpi5bt.pins
+set to 2, the pull of pins 25 (BT_CTS) and 27 (BT_RXD) is set to up, as the
+board's device tree asks: the two 2-bit fields in word 0x24 are written and
+no other bit.
+Unloading the module puts the old bits back.
+.El
+.Pp
+Not run on a board.
+The bit layout of the pull fields is derived from the register words
+measured on the Pi 5, not read in a vendor source.
+Without
+.Va hw.rpi5bt.pins
+2 the value 1 does nothing and
+.Va hw.rpi5bt.pull_state
+says so.
 .It Va hw.rpi5bt.afe
 .Bl -tag -width 2n -compact
 .It 0
@@ -144,6 +165,15 @@ or
 .Dq read ,
 .Dq uart function set (was 0x Ns Ar x Ns ) ,
 .Dq uart function written, read back differs ,
+.Dq not set: the register range is not free ,
+or
+.Dq restored .
+.It Va hw.rpi5bt.pull_state
+.Dq off ,
+.Dq off: bad value ,
+.Dq off: needs hw.rpi5bt.pins=2 ,
+.Dq pull-up set on pins 25 and 27 (was 0x Ns Ar x Ns ) ,
+.Dq pull-up written, read back differs ,
 .Dq not set: the register range is not free ,
 or
 .Dq restored .
@@ -185,6 +215,11 @@ in
 .Xr rpibt 8 .
 The function numbers of pins 24 to 27 come from the boot firmware's sources,
 not from a document for the SoC.
+After a load with
+.Va hw.rpi5bt.afe
+set to 1 the board hung once at stop and unload; see
+.Pa docs/pi5.md
+before using that value.
 That bit 5 of the modem control register enables auto flow control on
 this UART is an assumption: no public document for the block says so,
 and the read-back shows only that the bit can be stored.

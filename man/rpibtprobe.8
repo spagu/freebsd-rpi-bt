@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 12, 2026
+.Dd December 13, 2026
 .Dt RPIBTPROBE 8
 .Os
 .Sh NAME
@@ -35,6 +35,9 @@ Read_Local_Name
 .Pp
 Each answer is waited for up to 2000 ms.
 All four are asked even if one fails.
+If the first HCI_Reset gets no answer within that time it is sent a second
+time; a Reset answered with an error status is not repeated.
+Some radios do not answer the first Reset after a power-up.
 The answers are decoded:
 .Bd -literal -offset indent
 reset:      ok
@@ -46,6 +49,8 @@ address:    xx:xx:xx:xx:xx:xx
 name:       ...
 .Ed
 .Pp
+When the second try was needed the first line reads
+.Dq reset:      ok, answered on the second try .
 The
 .Li patch
 line names the patch file for the reported LMP subversion, or says that none
@@ -76,6 +81,8 @@ Print
 .Ar key Ns = Ns Ar value
 lines, one per line, instead of the prose above:
 .Li reset=ok ,
+.Li resetTries
+(1, or 2 when the first Reset was not answered),
 .Li hciVersion ,
 .Li hciRevision ,
 .Li lmpVersion ,

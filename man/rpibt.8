@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 11, 2026
+.Dd December 13, 2026
 .Dt RPIBT 8
 .Os
 .Sh NAME
@@ -240,6 +240,26 @@ and
 .Xr rpibtattach 8 .
 The default is
 .Pa /usr/local/sbin .
+.It Va rpibt_kenv
+Space-separated
+.Ar name Ns = Ns Ar value
+pairs set with
+.Xr kenv 1
+at start, before the modules of
+.Va rpibt_modules
+load, so that their loader tunables apply without a line in
+.Pa /boot/loader.conf .
+A pair that cannot be set fails the start before anything is powered.
+The default is empty.
+For the Pi 5:
+.Dq hw.rpigio.write=1 hw.rpi5bt.pins=2 hw.rpi5bt.uart=2 .
+.It Va rpibt_modules
+Modules loaded at start, in order, before anything is powered.
+A module that is loaded already is left alone, one that fails to load
+fails the start, and stop unloads none.
+The default is empty.
+For the Pi 5:
+.Dq rpigio rpi5bt .
 .El
 .Sh FILES
 .Bl -tag -width ".Pa /usr/local/share/rpibt/firmware"
@@ -317,13 +337,26 @@ controller); the unit numbers are those of a board with no other
 .Xr uart 4
 than the console and no other
 .Xr gpio 4
-controller (compiled, not run):
+controller:
 .Bd -literal -offset indent
 rpibt_enable="YES"
+rpibt_kenv="hw.rpigio.write=1 hw.rpi5bt.pins=2 hw.rpi5bt.uart=2"
+rpibt_modules="rpigio rpi5bt"
 rpibt_tty="/dev/cuau1"
+rpibt_speed="3000000"
 rpibt_gpio_device="/dev/gpioc0"
 rpibt_power_pin="29"
+rpibt_rts_tty="YES"
 .Ed
+.Pp
+With
+.Va rpibt_kenv
+and
+.Va rpibt_modules
+the Pi 5 needs no lines in
+.Pa /boot/loader.conf ;
+a start at boot that way has not been run on a board, the same lines
+loaded by hand have.
 .Pp
 Zero 2 W with the radio on the mini UART
 .Pa ( dts/rpibt-miniuart.dtso
@@ -392,13 +425,15 @@ reading the address and version through the node.
 It has not run from
 .Va rpibt_enable
 at boot.
-On a Pi 4 only the power line has run, by hand and through
-.Pa radio-test.sh ;
-the radio's UART there is the system console until
-.Pa config.txt
-is changed.
+On the Pi 3 B, Pi 4 and Pi 5 it has run by hand and, on the Pi 3 B and
+Pi 4, from
+.Va rpibt_enable
+at boot; on the Pi 5 a start at boot is not run.
+The Pi 4's radio does not always answer the first HCI_Reset after a
+power-up; see
+.Xr rpibtprobe 8 .
 The Pi 5's UART has no driver in FreeBSD 15.1;
 .Xr rpi5bt 4
-supplies one, compiled but not yet run; BT_ON comes from
+supplies one, and BT_ON comes from
 .Xr rpigio 4
 of spagu/freebsd-rpi-soc.

@@ -1,6 +1,6 @@
 # Draft: FreeBSD bug report, an RFCOMM listener never accepts a connection
 
-Status: **draft, not filed.** To be filed by the owner on bugs.freebsd.org. No patch: the fix is described, not written or built. The measurements are in [testing.md](testing.md) section 2i.
+Status: **draft, not filed.** To be filed by the owner on bugs.freebsd.org. No patch is attached: the fix is described, and a module with it builds on releng/15.1 but has not been loaded. The measurements are in [testing.md](testing.md) section 2i.
 
 What was and was not verified:
 
@@ -59,12 +59,28 @@ Cause, read in releng/15.1:
   ng_btsocket_rfcomm_session_accept(). The same union is why
   btsockstat prints a nonsense Recv-Q for the listening socket.
 
-Suggested fix (not written or built): for a listening session, call
+Suggested fix (builds, not loaded; see below): for a listening session, call
 solisten_upcall_set() (uipc_socket.c:4974) after solisten() instead
 of soupcall_set(SO_RCV), and do not soupcall_clear(SO_RCV) on a
-listening socket (ng_btsocket_rfcomm.c:1052 and :1376).
+listening socket (ng_btsocket_rfcomm.c:1052 and :1376); clear the listen upcall instead.
 
 The client side (rfcomm_sppd -a) does not use the listener and works.
+
+Also seen between two FreeBSD hosts: a Raspberry Pi 5 and a Raspberry
+Pi 3 Model B, both 15.1-RELEASE-p7 GENERIC, paired through hcsecd.
+"rfcomm_sppd -S -c 3" on one and "rfcomm_sppd -a <server> -c 3" on the
+other: the client gets no connection in 30 s. On the server, btsockstat
+-p rfcomm shows the listener with no session, btsockstat -p l2cap an
+L2CAP socket on PSM 3 in state CLOSED with 4 bytes in Recv-Q and the
+listening PSM 3 socket with Recv-Q -1436502400. So no stock FreeBSD host
+can be the RFCOMM server for another.
+
+A module built from releng/15.1 with that fix compiles without a
+warning: solisten_upcall_set() under SOLISTEN_LOCK
+right after solisten() in ng_btsocket_rfcomm_session_create(), and in
+the session close path and the error path of session_create() the listen
+upcall cleared for a listening socket (SOLISTENING) and the two buffer
+upcalls otherwise. It has not been loaded.
 
 This analysis was done with the help of an AI assistant and checked
 against the source by hand.

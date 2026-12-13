@@ -2,7 +2,7 @@
 .\"
 .\" Copyright (c) 2026 The freebsd-rpi-bt authors
 .\"
-.Dd December 3, 2026
+.Dd December 13, 2026
 .Dt RPIBTATT 8
 .Os
 .Sh NAME
@@ -14,6 +14,15 @@
 .Op Fl t Cm public | random
 .Op Fl m Ar mtu
 .Op Fl n
+.Op Fl d Ar ms
+.Op Fl w Ar seconds
+.Op Fl q
+.Nm
+.Fl R
+.Fl a Ar address
+.Op Fl t Cm public | random
+.Op Fl m Ar mtu
+.Op Fl N Ar name
 .Op Fl w Ar seconds
 .Op Fl q
 .Sh DESCRIPTION
@@ -29,6 +38,25 @@ With
 .Fl n
 it then reads the GAP Device Name with a Read By Type Request for the
 characteristic type 0x2a00 over the handles 0x0001 to 0xffff.
+.Pp
+With
+.Fl R
+the program is the peripheral's side: FreeBSD has no ATT server and an
+L2CAP socket cannot listen for the ATT channel, so after the central has
+connected to this board the program connects to the central's
+.Ar address
+and so opens the ATT channel on that link, without a new connection.
+It then answers until the channel closes or nothing arrives for
+.Fl w
+seconds: an Exchange MTU Request (its receive MTU is
+.Fl m ) ,
+and a Read By Type Request for the Device Name (0x2a00), which it answers
+with the
+.Fl N
+name at handle 0x0003, cut to the ATT_MTU less 4 and to 253 octets.
+Every other request gets an Error Response (Request Not Supported,
+Attribute Not Found, Invalid Handle or Invalid PDU); commands and
+notifications get none.
 .Pp
 If no Low Energy link to the device exists, the stack creates one with its
 fixed connection parameters when the socket connects, and drops it 5 seconds
@@ -78,6 +106,19 @@ packet the socket accepts).
 The default is 23.
 .It Fl n
 Also read the Device Name.
+.It Fl d Ar ms
+Wait this long before the first request, 0 to 60000.
+Use it on the central so that the peripheral's
+.Fl R
+has its channel open.
+.It Fl R
+Answer as the peripheral, as described above.
+.It Fl N Ar name
+With
+.Fl R ,
+the Device Name served.
+The default is
+.Li rpibt .
 .It Fl w Ar seconds
 How long to wait for each answer, 1 to 600.
 The default is 30, the ATT transaction timeout.
@@ -113,12 +154,30 @@ last
 .Li otherPdus .
 Reasons for a failure go to standard error, as without
 .Fl q .
+With
+.Fl R
+the keys are
+.Li end
+.Pq Li closed , idle No or Li error ,
+.Li requests ,
+.Li nameReads ,
+.Li clientMtu ,
+.Li attMtu
+and
+.Li otherPdus .
 .El
 .Sh EXIT STATUS
 The
 .Nm
 utility exits 0 when every request got an answer, an ATT Error Response
 included.
+With
+.Fl R
+it exits 0 when at least one request was answered,
+.Dv EX_IOERR
+when an answer could not be sent and
+.Dv EX_UNAVAILABLE
+when none was answered.
 Otherwise it exits with
 .Dv EX_USAGE
 for a bad argument,
@@ -146,7 +205,9 @@ rpibtatt -a b8:27:eb:12:34:56 -t random -m 247 -n
 Bluetooth Core Specification, Volume 3, Part F (Attribute Protocol) and
 Part C (Generic Access Profile, Device Name characteristic).
 .Sh BUGS
-Run only against a scripted peer on a Linux host; not built on FreeBSD and
-not run against a radio.
+Builds on FreeBSD 15.1 and is host-tested against a scripted peer; not run
+against a Low Energy device, and
+.Fl R
+not run on a board.
 There is no attribute server, no pairing and no encryption: a device that
 requires an encrypted link for its name answers with an Error Response.
