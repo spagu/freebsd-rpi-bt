@@ -1,3 +1,5 @@
+> **This repository has moved.** The code is now in [`drivers/bluetooth` of spagu/freebsd-rpi-drivers](https://github.com/spagu/freebsd-rpi-drivers/tree/main/drivers/bluetooth). New work and releases happen there; this repository stays for its history.
+
 <h1 align="center">freebsd-rpi-bt</h1>
 
 <p align="center">On-board Bluetooth for Raspberry Pi under FreeBSD, HCI over UART. <b>Runs on the Pi Zero 2 W, Pi 3 B and Pi 4 (mini UART route) and on the Pi 5 (with <code>rpi5bt</code> and <code>rpigio</code>).</b></p>
